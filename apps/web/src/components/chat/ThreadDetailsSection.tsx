@@ -6,6 +6,7 @@ export function ThreadDetailsSection({
   headingId,
   title,
   headingStatus,
+  prominentHeading = false,
   actions,
   separated = true,
   showHeading = true,
@@ -15,6 +16,7 @@ export function ThreadDetailsSection({
   headingId: string;
   title: string;
   headingStatus?: ReactNode;
+  prominentHeading?: boolean;
   actions?: ReactNode;
   separated?: boolean;
   showHeading?: boolean;
@@ -34,7 +36,7 @@ export function ThreadDetailsSection({
       <div
         className={cn(
           "mb-1 flex min-h-8 min-w-0 items-center justify-between",
-          headingStatus ? "gap-1 px-0.5" : "gap-2 px-2.5",
+          headingStatus || prominentHeading ? "gap-1 px-0.5" : "gap-2 px-2.5",
           !showHeading && "hidden",
         )}
       >
@@ -42,7 +44,10 @@ export function ThreadDetailsSection({
           <h3
             id={headingId}
             className={cn(
-              "min-w-0 truncate text-2xs font-medium text-muted-foreground select-none",
+              "min-w-0 truncate select-none",
+              prominentHeading
+                ? "text-xs font-semibold text-foreground"
+                : "text-2xs font-medium text-muted-foreground",
               headingStatus && "shrink-0",
             )}
           >

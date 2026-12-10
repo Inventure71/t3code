@@ -33,6 +33,7 @@ import { RelayClientInstallDialog } from "../components/cloud/RelayClientInstall
 import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPromptDialog";
 import { SnapShotCoordinator } from "../components/desktop/SnapShotCoordinator";
 import { DesktopAppActivationCoordinator } from "../components/desktop/DesktopAppActivationCoordinator";
+import { CustomFrontendHealthToast } from "../components/desktop/CustomFrontendHealth";
 import { DesktopWebLinkCoordinator } from "../components/desktop/DesktopWebLinkCoordinator";
 import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepAlive";
 import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
@@ -47,6 +48,7 @@ import { StandalonePage, StandalonePageHeader } from "../components/ui/standalon
 import { SharedTooltipProvider } from "../components/ui/shared-tooltip";
 import { AnchoredToastProvider, ToastProvider } from "../components/ui/toast";
 import { isElectron } from "../env";
+import { isCustomMacFrontend } from "../customMacFrontend";
 import { useClientSettings } from "../hooks/useSettings";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -235,6 +237,7 @@ function RootRouteBranch() {
   return (
     <>
       <ChatGptWelcomeCoordinator />
+      {isCustomMacFrontend ? <CustomFrontendHealthToast /> : null}
       {/* Outside the Welcome/app branch: leaving Welcome remounts that subtree, which would drop
           an activation in flight, such as the one that opens a project from Welcome. */}
       {primaryEnvironmentAuthenticated || localEnvironmentDisabled ? (

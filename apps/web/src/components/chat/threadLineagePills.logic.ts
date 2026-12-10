@@ -1,3 +1,18 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  selectLatestSubagentsByChildThread,
+  type ThreadRelationshipGraph,
+  type ThreadRelationshipWalkRow,
+} from "@t3tools/client-runtime/state/thread-relationships";
+import { subagentRequest } from "@t3tools/client-runtime/state/threads";
+import type {
+  OrchestrationV2RemoteTaskChild,
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadShell,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+
 export type LineagePillMode = "active" | "all";
 
 export interface LineagePillRow<T> {
@@ -21,8 +36,13 @@ const runningStatuses = new Set([
   "queued",
   "starting",
   "running",
+  "in_progress",
   "waiting",
 ]);
+export function isLineageRunning(status: string | null) {
+  return status !== null && runningStatuses.has(status);
+}
+
 const terminalStatuses = new Set([
   "cancelled",
   "completed",
@@ -88,7 +108,7 @@ export function deriveLineagePills<T>(
         nextDeadlineMs = Math.min(nextDeadlineMs ?? deadline, deadline);
       }
       if (row.attention || failed) counts.attention += 1;
-      else if (runningStatuses.has(status)) counts.running += 1;
+      else if (isLineageRunning(status)) counts.running += 1;
       else if (status === "completed" || status === "idle") counts.done += 1;
     }
     return { ...row, children, contextOnly };
@@ -105,4 +125,127 @@ export function deriveLineagePills<T>(
     if (root) roots.push(root);
   }
   return { roots, counts, nextDeadlineMs };
+}
+
+export type RemoteSubagent = OrchestrationV2Subagent & {
+  readonly remoteChild: OrchestrationV2RemoteTaskChild;
+};
+type RemoteAgentRow = { readonly remote: RemoteSubagent };
+export type AgentPillRow =
+  | ThreadRelationshipWalkRow
+  | RemoteAgentRow
+  | { readonly native: OrchestrationV2Subagent };
+
+export function childNeedsAttention(thread: OrchestrationV2ThreadShell | null | undefined) {
+  if (!thread) return false;
+  const request = subagentRequest(thread);
+  return (
+    request === "approval" ||
+    (request === "user_input" &&
+      (thread.pendingRuntimeRequest == null || thread.pendingRuntimeRequest.userOnly === true))
+  );
+}
+
+function epochMillis(date: DateTime.Utc | null | undefined) {
+  return date == null ? null : DateTime.toEpochMillis(date);
+}
+
+function lineageThreadKey(threadId: ThreadId) {
+  return `thread:${threadId}`;
+}
+
+export function buildLineageAgentRows(input: {
+  threadId: ThreadId;
+  graph: ThreadRelationshipGraph;
+  childRows: ReadonlyArray<ThreadRelationshipWalkRow>;
+  remoteRows: ReadonlyArray<RemoteAgentRow>;
+  descendants: ReadonlyArray<OrchestrationV2ThreadShell>;
+  eligible: ReadonlyArray<OrchestrationV2Subagent>;
+  familyShellById: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell>;
+  isHiddenRelation: (threadId: ThreadId) => boolean;
+}): LineagePillRow<AgentPillRow>[] {
+  const agentRows: LineagePillRow<AgentPillRow>[] = [];
+  const childRows = [...input.childRows];
+  const directIds = new Set(childRows.map((row) => row.threadId));
+  const descendantIds = new Set(input.descendants.map((thread) => thread.id));
+  for (const edge of input.graph.edges) {
+    if (
+      edge.kind !== "subagent" ||
+      edge.sourceThreadId === input.threadId ||
+      !descendantIds.has(edge.targetThreadId) ||
+      !descendantIds.has(edge.sourceThreadId) ||
+      input.isHiddenRelation(edge.sourceThreadId) ||
+      input.isHiddenRelation(edge.targetThreadId)
+    )
+      continue;
+    if (!directIds.has(edge.targetThreadId)) {
+      childRows.push({
+        threadId: edge.targetThreadId,
+        fromThreadId: edge.sourceThreadId,
+        depth: 1,
+        edge,
+      });
+    }
+  }
+  const keyByAgentId = new Map(
+    input.eligible.map((agent) => [
+      agent.id,
+      agent.childThreadId === null ? `agent:${agent.id}` : lineageThreadKey(agent.childThreadId),
+    ]),
+  );
+  const latestRemoteRows = new Map<string, RemoteAgentRow>();
+  for (const row of input.remoteRows) {
+    const target = row.remote.remoteChild;
+    const key = scopedThreadKey(target);
+    const previous = latestRemoteRows.get(key);
+    if (
+      previous === undefined ||
+      DateTime.toEpochMillis(row.remote.updatedAt) >=
+        DateTime.toEpochMillis(previous.remote.updatedAt)
+    )
+      latestRemoteRows.set(key, row);
+  }
+  for (const row of latestRemoteRows.values())
+    keyByAgentId.set(row.remote.id, `agent:${row.remote.id}`);
+  const rawByChild = selectLatestSubagentsByChildThread(input.eligible);
+  for (const row of childRows) {
+    const shell =
+      input.familyShellById.get(row.threadId) ?? input.graph.nodes.get(row.threadId)?.thread;
+    const agent = rawByChild.get(row.threadId);
+    const parent = agent === undefined ? undefined : keyByAgentId.get(agent.parentNodeId);
+    agentRows.push({
+      id: lineageThreadKey(row.threadId),
+      parentId:
+        parent ??
+        (row.edge.sourceThreadId === input.threadId
+          ? null
+          : lineageThreadKey(row.edge.sourceThreadId)),
+      row,
+      status: row.edge.status,
+      attention: childNeedsAttention(shell),
+      completedAtMs: epochMillis(shell?.latestRunCompletedAt ?? agent?.completedAt),
+    });
+  }
+  for (const row of latestRemoteRows.values()) {
+    agentRows.push({
+      id: `agent:${row.remote.id}`,
+      parentId: keyByAgentId.get(row.remote.parentNodeId) ?? null,
+      row,
+      status: row.remote.status,
+      attention: false,
+      completedAtMs: epochMillis(row.remote.completedAt),
+    });
+  }
+  for (const agent of input.eligible) {
+    if (agent.childThreadId !== null || agent.remoteChild !== undefined) continue;
+    agentRows.push({
+      id: `agent:${agent.id}`,
+      parentId: keyByAgentId.get(agent.parentNodeId) ?? null,
+      row: { native: agent },
+      status: agent.status,
+      attention: false,
+      completedAtMs: epochMillis(agent.completedAt),
+    });
+  }
+  return agentRows;
 }

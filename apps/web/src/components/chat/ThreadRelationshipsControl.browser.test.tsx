@@ -3,10 +3,14 @@ import {
   EnvironmentId,
   NodeId,
   ThreadId,
+  ProviderInstanceId,
+  ProviderDriverKind,
+  IsoDateTime,
   type OrchestrationV2ThreadFamily,
   type ServerProvider,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -26,6 +30,8 @@ const state = vi.hoisted(() => ({
   threadTitlesLookup: "settled" as "settled" | "pending" | "failed",
   archivedThreads: [] as unknown[],
 }));
+
+vi.mock(import("../../customMacFrontend"), () => ({ isCustomMacFrontend: true }));
 
 vi.mock(import("../../state/query"), async (original) => ({
   ...(await original()),
@@ -87,6 +93,7 @@ vi.mock(import("../../state/environments"), () => ({
       ? { label: "Linked machine", connection: { phase: "connected" } }
       : null) as never,
   useEnvironmentProviders: () => state.providers,
+  useEnvironmentMachines: () => new Map([[environmentId, "laptop" as const]]),
 }));
 vi.mock(import("../../state/peerLinks"), () => ({
   peerLinkEnvironment: { readThread: {} } as never,
@@ -149,12 +156,14 @@ it.each([["merge", "Could not merge back"]])(
     setup();
     await using screen = await render(
       <ToastProvider timeout={0}>
-        <ThreadRelationshipsPanel
-          environmentId={environmentId}
-          threadId={threadId}
-          showLineage
-          showSideChats
-        />
+        <div style={{ width: "17.5rem" }}>
+          <ThreadRelationshipsPanel
+            environmentId={environmentId}
+            threadId={threadId}
+            showLineage
+            showSideChats
+          />
+        </div>
       </ToastProvider>,
       { router: "/environment/fork" },
     );
@@ -261,6 +270,7 @@ it("opens an idle child beside the thread, and in its place with the modifier", 
       showSideChats
     />,
   );
+  await screen.getByRole("button", { name: "Legacy", exact: true }).click();
   await screen.getByRole("button", { name: /Previous agents/ }).click();
   const child = screen.getByRole("button", { name: /Idle child/ });
   await expect.element(child).toBeEnabled();
@@ -280,6 +290,113 @@ it("opens an idle child beside the thread, and in its place with the modifier", 
     expect(screen.router?.state.location.pathname).toBe("/local/omitted-child"),
   );
   expect(panel().surfaces).toHaveLength(1);
+});
+
+it("uses the same custom pill for related rows and agents, with accurate workspace labels", async () => {
+  setup();
+  const projection = makeThreadProjectionFixture();
+  const old = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
+  const sourceId = ThreadId.make("source");
+  const agentId = ThreadId.make("worktree-agent");
+  const providerId = ProviderInstanceId.make("codex-hub");
+  state.projection = {
+    ...projection,
+    thread: {
+      ...projection.thread,
+      id: threadId,
+      lineage: { rootThreadId: sourceId, parentThreadId: sourceId, relationshipToParent: "fork" },
+    },
+    subagents: [
+      {
+        id: NodeId.make("agent"),
+        childThreadId: agentId,
+        parentNodeId: NodeId.make("parent"),
+        origin: "app_owned",
+        driver: "codex",
+        providerInstanceId: providerId,
+        status: "completed",
+        title: "Worktree agent",
+        startedAt: old,
+        completedAt: old,
+        updatedAt: old,
+      },
+    ],
+  };
+  state.connectedEnvironment = environmentId;
+  state.providers = new Map([
+    [
+      environmentId,
+      [
+        {
+          instanceId: providerId,
+          driver: ProviderDriverKind.make("codex"),
+          displayName: "Codex Hub",
+          accentColor: "#4F80FF",
+          enabled: true,
+          installed: true,
+          version: null,
+          status: "ready",
+          auth: { status: "authenticated" },
+          checkedAt: IsoDateTime.make("2026-01-01T00:00:00.000Z"),
+          models: [],
+          slashCommands: [],
+          skills: [],
+        },
+      ],
+    ],
+  ]);
+  state.relatedShells = [
+    { ...projection.thread, id: sourceId, title: "Source", branch: "main", status: "idle" },
+    {
+      ...projection.thread,
+      id: agentId,
+      title: "Worktree agent",
+      status: "completed",
+      branch: "feature-agent",
+      worktreePath: "/worktrees/feature-agent",
+      providerInstanceId: providerId,
+      modelSelection: { ...projection.thread.modelSelection, instanceId: providerId },
+    },
+  ];
+  await using screen = await render(
+    <div style={{ width: "17.5rem" }}>
+      <ThreadRelationshipsPanel
+        environmentId={environmentId}
+        threadId={threadId}
+        showLineage
+        showSideChats
+      />
+    </div>,
+    { router: "/environment/fork" },
+  );
+  const source = screen.getByRole("button", { name: /Source Idle/ });
+  await expect.element(source.getByText("Project checkout · main")).toBeVisible();
+  await expect.element(screen.getByText("No active agents")).toBeVisible();
+  await expect.element(screen.getByText("Worktree agent")).not.toBeInTheDocument();
+
+  await screen.getByRole("button", { name: "All", exact: true }).click();
+  const title = screen.getByText("Worktree agent", { exact: true });
+  await expect.element(title).toBeVisible();
+  const pill = title.element().closest("[data-sidebar-thread-pill]")!;
+  expect(
+    pill.querySelector("[data-sidebar-pill-title] [data-sidebar-pill-provider]")?.textContent,
+  ).toContain("CH");
+  expect(
+    pill
+      .querySelector("[data-sidebar-pill-details] [data-sidebar-pill-device]")
+      ?.getAttribute("aria-label"),
+  ).toBe("Linked machine");
+  expect(pill.querySelector("[data-sidebar-pill-checkout]")?.getAttribute("aria-label")).toBe(
+    "Worktree · feature-agent · /worktrees/feature-agent",
+  );
+  expect(pill.querySelector("[data-sidebar-pill-provider] .size-2.rounded-full")).toBeNull();
+
+  await screen.getByRole("button", { name: "Legacy", exact: true }).click();
+  await expect.element(source).toBeVisible();
+  expect(source.element().querySelector("[data-sidebar-thread-pill]")).toBeNull();
+  await screen.getByRole("button", { name: /Previous agents/ }).click();
+  await expect.element(title).toBeVisible();
+  expect(title.element().closest("[data-sidebar-thread-pill]")).toBeNull();
 });
 
 it("lays a right-to-left parent thread title out right to left", async () => {

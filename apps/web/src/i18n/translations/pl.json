@@ -25267,5 +25267,16 @@
   "1bd1928ce20198fe": "Widok powiązań",
   "2543655df54b5176": "Aktywne",
   "a65ad03dda72be9a": "Wszystkie",
-  "e9d79c658f377262": "Klasyczny"
+  "e9d79c658f377262": "Klasyczny",
+  "0748f044493bf670": "Niektóre funkcje Nightly mogą być niedostępne. Obie wersje znajdziesz w Ustawienia → Własne.",
+  "236e9d39095d5264": ["Interfejs ", ["frontend"], " · Aplikacja ", ["desktop"]],
+  "34c169547c49674f": "Wersja własnego interfejsu jest niezgodna",
+  "40c306c1398a9180": "Kopia robocza projektu",
+  "4f59440111e97048": "Zgodność z Nightly",
+  "6042909fab56f0d5": ["Kopia robocza projektu · ", ["branch"]],
+  "8d70ceebf4477833": "Niezgodność wersji",
+  "9f0194c775912765": "Wersja niedostępna",
+  "ca1861383e67b881": ["Worktree · ", ["name"]],
+  "cae3fc8ae7302c45": "Własny interfejs jest zgodny z tą wersją Nightly",
+  "de50015b1ed2d093": "Brak aktywnych agentów"
 }

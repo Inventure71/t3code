@@ -1,6 +1,6 @@
 import type { EnvironmentMachineKind } from "@t3tools/contracts";
 import type { ReactNode } from "react";
-import { GitBranchIcon } from "lucide-react";
+import { FolderGit2Icon, GitBranchIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -69,11 +69,43 @@ export function SidebarThreadPill(props: {
   trailing: ReactNode;
   environmentLabel: string | null;
   environmentMachine: EnvironmentMachineKind;
-  checkout?: { label: string; detail: string } | null;
+  checkout?: { label: string; detail: string; kind: "worktree" | "checkout" } | null;
   pullRequest?: ReactNode;
   provider?: ReactNode;
   working?: ReactNode;
 }) {
+  const lineage = props.checkout !== undefined;
+  const CheckoutIcon = props.checkout?.kind === "worktree" ? FolderGit2Icon : GitBranchIcon;
+  const provider = props.provider ? (
+    <span data-sidebar-pill-provider="" className="flex items-center">
+      {props.provider}
+    </span>
+  ) : null;
+  const device = props.environmentLabel ? (
+    <SharedTooltipTrigger
+      render={
+        <span
+          data-sidebar-pill-device=""
+          className={lineage ? "flex shrink-0" : "flex min-w-0 items-center gap-1"}
+          role={lineage ? "img" : undefined}
+          aria-label={lineage ? props.environmentLabel : undefined}
+        />
+      }
+      label={props.environmentLabel}
+    >
+      <EnvironmentMachineIcon
+        aria-hidden
+        kind={props.environmentMachine}
+        className="size-3.5 shrink-0 text-icon-muted"
+      />
+      {lineage ? null : (
+        <span className="overflow-hidden text-clip whitespace-nowrap">
+          {props.environmentLabel}
+        </span>
+      )}
+    </SharedTooltipTrigger>
+  ) : null;
+  const detailsIcon = lineage ? device : provider;
   return (
     <div
       data-sidebar-thread-pill=""
@@ -83,25 +115,7 @@ export function SidebarThreadPill(props: {
     >
       <div data-sidebar-pill-title="" className="flex h-6 min-w-0 items-center gap-1.5">
         {props.title}
-        {props.checkout !== undefined && props.environmentLabel ? (
-          <SharedTooltipTrigger
-            render={
-              <span
-                data-sidebar-pill-device=""
-                className="ms-auto flex shrink-0"
-                role="img"
-                aria-label={props.environmentLabel}
-              />
-            }
-            label={props.environmentLabel}
-          >
-            <EnvironmentMachineIcon
-              aria-hidden
-              kind={props.environmentMachine}
-              className="size-4 text-icon-muted"
-            />
-          </SharedTooltipTrigger>
-        ) : null}
+        {lineage && provider ? <span className="ms-auto shrink-0">{provider}</span> : null}
         {props.trailing}
       </div>
       <div
@@ -119,40 +133,22 @@ export function SidebarThreadPill(props: {
             }
             label={props.checkout.detail}
           >
-            <GitBranchIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
-            <span className="min-w-0 truncate @max-[3.5rem]/pill-checkout:hidden">
+            <CheckoutIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
+            <span className="min-w-0 truncate @max-[5.5rem]/pill-checkout:hidden">
               {props.checkout.label}
             </span>
           </SharedTooltipTrigger>
-        ) : props.checkout === undefined && props.environmentLabel ? (
-          <SharedTooltipTrigger
-            render={
-              <span data-sidebar-pill-device="" className="flex min-w-0 items-center gap-1" />
-            }
-            label={props.environmentLabel}
-          >
-            <EnvironmentMachineIcon
-              aria-hidden
-              kind={props.environmentMachine}
-              className="size-3.5 shrink-0 text-icon-muted"
-            />
-            <span className="overflow-hidden text-clip whitespace-nowrap">
-              {props.environmentLabel}
-            </span>
-          </SharedTooltipTrigger>
-        ) : null}
+        ) : lineage ? null : (
+          device
+        )}
         {props.pullRequest ? (
           <span data-sidebar-pill-pr="" className="flex shrink-0 items-center">
             {props.pullRequest}
           </span>
         ) : null}
-        {props.provider || props.working ? (
+        {detailsIcon || props.working ? (
           <span className="ms-auto flex shrink-0 items-center gap-1.5">
-            {props.provider ? (
-              <span data-sidebar-pill-provider="" className="flex items-center">
-                {props.provider}
-              </span>
-            ) : null}
+            {detailsIcon}
             {props.working ? (
               <span data-sidebar-pill-working="" className="whitespace-nowrap [&_svg]:size-3.5">
                 {props.working}

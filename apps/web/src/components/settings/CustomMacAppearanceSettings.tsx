@@ -31,6 +31,7 @@ import { DEFAULT_GLOSS_STYLE, useGlossStyle } from "../../glossPreferences";
 import { resetGroupSmartPreferences } from "../sidebar/groupSmartPreferences";
 import { useCustomFrontendPreferences } from "../../customFrontendPreferences";
 import { CustomSidebarAndComposerSettings, ResetCustomPreferences } from "./CustomFrontendSettings";
+import { CustomFrontendHealthStatus } from "../desktop/CustomFrontendHealth";
 
 const SCENE_LABELS = {
   aurora: msg("Aurora"),
@@ -90,6 +91,7 @@ export function CustomMacAppearanceSettings() {
         "ripple-switch-times": "ripple-live-auto",
       }}
     >
+      <CustomFrontendHealthStatus />
       <Tabs.Root
         value={navigation.view}
         onValueChange={(value) => {

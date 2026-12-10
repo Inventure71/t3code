@@ -23317,5 +23317,16 @@
   "1bd1928ce20198fe": "Lineage view",
   "2543655df54b5176": "Active",
   "a65ad03dda72be9a": "All",
-  "e9d79c658f377262": "Legacy"
+  "e9d79c658f377262": "Legacy",
+  "0748f044493bf670": "Some Nightly features may be missing. See Settings → Custom for both versions.",
+  "236e9d39095d5264": ["Frontend ", ["frontend"], " · Desktop ", ["desktop"]],
+  "34c169547c49674f": "Custom frontend version mismatch",
+  "40c306c1398a9180": "Project checkout",
+  "4f59440111e97048": "Matches Nightly",
+  "6042909fab56f0d5": ["Project checkout · ", ["branch"]],
+  "8d70ceebf4477833": "Version mismatch",
+  "9f0194c775912765": "Version unavailable",
+  "ca1861383e67b881": ["Worktree · ", ["name"]],
+  "cae3fc8ae7302c45": "Custom frontend matches this Nightly",
+  "de50015b1ed2d093": "No active agents"
 }

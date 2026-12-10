@@ -1,5 +1,5 @@
 import type { OrchestrationV2ThreadShell, EnvironmentId } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import {
   BotIcon,
   CheckIcon,
@@ -17,20 +17,13 @@ import {
   ThreadPillConnector,
   threadPillOutline,
 } from "../sidebar/SidebarThreadPill";
-import { threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
-import type { LineagePillNode } from "./threadLineagePills.logic";
-
-function isRunning(status: string | null) {
-  return (
-    status === "running" ||
-    status === "in_progress" ||
-    status === "preparing" ||
-    status === "starting" ||
-    status === "pending" ||
-    status === "queued" ||
-    status === "waiting"
-  );
-}
+import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
+import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
+import {
+  isLineageRunning,
+  type LineagePillMode,
+  type LineagePillNode,
+} from "./threadLineagePills.logic";
 
 export function LineagePillButton({
   status,
@@ -44,14 +37,14 @@ export function LineagePillButton({
     <button
       {...props}
       type="button"
-      className={lineagePillClass(status, attention)}
+      className={cn(lineagePillClass(status, attention), props.className)}
       style={{ padding: THREAD_PILL_PADDING }}
     />
   );
 }
 
 function lineagePillClass(status: string | null, attention: boolean) {
-  const running = isRunning(status);
+  const running = isLineageRunning(status);
   const state =
     attention || status === "failed" || status === "error"
       ? "urgent"
@@ -73,6 +66,7 @@ export function LineagePillContent({
   fallbackLabel,
   thread,
   title,
+  relationshipIcon: RelationshipIcon,
   provider,
   status,
   attention,
@@ -82,6 +76,7 @@ export function LineagePillContent({
   fallbackLabel?: string | undefined;
   thread?: OrchestrationV2ThreadShell | null | undefined;
   title: string;
+  relationshipIcon?: ComponentProps<typeof ThreadRelationshipIcon>["fallbackIcon"];
   provider?: ReactNode;
   status: string | null;
   attention: boolean;
@@ -92,14 +87,17 @@ export function LineagePillContent({
   const environment = useEnvironment(environmentId);
   const machines = useEnvironmentMachines();
   const worktree = thread?.worktreePath;
-  const checkoutLabel = thread?.branch ?? worktree?.split(/[\\/]/).filter(Boolean).at(-1);
-  const checkout = thread
-    ? {
-        label: checkoutLabel ?? gt`Local checkout`,
-        detail: worktree ?? checkoutLabel ?? gt`Local checkout`,
-      }
-    : null;
-  const running = isRunning(status);
+  const branch = thread?.branch;
+  let checkout: ComponentProps<typeof SidebarThreadPill>["checkout"] = null;
+  if (worktree) {
+    const name = branch ?? worktree.split(/[\\/]/).filter(Boolean).at(-1) ?? worktree;
+    const label = gt`Worktree · ${{ name }}`;
+    checkout = { kind: "worktree", label, detail: `${label} · ${worktree}` };
+  } else if (thread) {
+    const label = branch ? gt`Project checkout · ${{ branch }}` : gt`Project checkout`;
+    checkout = { kind: "checkout", label, detail: label };
+  }
+  const running = isLineageRunning(status);
   const failed = status === "failed" || status === "error";
   const Icon =
     attention || failed
@@ -114,7 +112,14 @@ export function LineagePillContent({
   const label = attention ? gt`Needs your attention` : threadRelationshipStatusLabel(status, m);
   return (
     <SidebarThreadPill
-      title={<span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>}
+      title={
+        <>
+          {RelationshipIcon ? (
+            <RelationshipIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
+          ) : null}
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
+        </>
+      }
       trailing={null}
       environmentLabel={environment?.label ?? fallbackLabel ?? null}
       environmentMachine={
@@ -141,6 +146,47 @@ export function LineagePillContent({
         ) : null
       }
     />
+  );
+}
+
+export function LineagePillProvider(
+  props: Omit<ComponentProps<typeof ThreadRelationshipIcon>, "status" | "showStatusDot">,
+) {
+  return <ThreadRelationshipIcon {...props} status={null} showStatusDot={false} />;
+}
+
+const LINEAGE_VIEWS = ["active", "all", "legacy"] as const;
+export type LineageView = LineagePillMode | "legacy";
+
+export function LineageViewControl({
+  view,
+  onChange,
+}: {
+  view: LineageView;
+  onChange: (view: LineageView) => void;
+}) {
+  const gt = useGT();
+  return (
+    <ToggleGroup
+      variant="default"
+      size="segmented-tight"
+      aria-label={gt`Lineage view`}
+      value={[view]}
+      onValueChange={(values) => {
+        const next = LINEAGE_VIEWS.find((candidate) => candidate === values[0]);
+        if (next !== undefined) onChange(next);
+      }}
+    >
+      <ToggleGroupItem value="active">
+        <T>Active</T>
+      </ToggleGroupItem>
+      <ToggleGroupItem value="all">
+        <T>All</T>
+      </ToggleGroupItem>
+      <ToggleGroupItem value="legacy">
+        <T>Legacy</T>
+      </ToggleGroupItem>
+    </ToggleGroup>
   );
 }
 

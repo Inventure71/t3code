@@ -23626,5 +23626,16 @@
   "1bd1928ce20198fe": "Visualização da linhagem",
   "2543655df54b5176": "Ativos",
   "a65ad03dda72be9a": "Todos",
-  "e9d79c658f377262": "Clássica"
+  "e9d79c658f377262": "Clássica",
+  "0748f044493bf670": "Alguns recursos do Nightly podem estar ausentes. Consulte as duas versões em Configurações → Personalizado.",
+  "236e9d39095d5264": ["Interface ", ["frontend"], " · Aplicativo ", ["desktop"]],
+  "34c169547c49674f": "A versão da interface personalizada não corresponde",
+  "40c306c1398a9180": "Cópia de trabalho do projeto",
+  "4f59440111e97048": "Corresponde ao Nightly",
+  "6042909fab56f0d5": ["Cópia de trabalho do projeto · ", ["branch"]],
+  "8d70ceebf4477833": "Versões diferentes",
+  "9f0194c775912765": "Versão indisponível",
+  "ca1861383e67b881": ["Worktree · ", ["name"]],
+  "cae3fc8ae7302c45": "A interface personalizada corresponde a esta versão do Nightly",
+  "de50015b1ed2d093": "Nenhum agente ativo"
 }
