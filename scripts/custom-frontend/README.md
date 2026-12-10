@@ -74,21 +74,50 @@ preferences keeps stashes and drafts.
 
 ## Refreshing after a stock update
 
+**Settings → Custom** shows whether the loaded frontend matches the installed
+Nightly. T3 shows a toast when it first sees a version pair. A match confirms
+the build version. It cannot verify feature behavior, and the notice requires
+the custom frontend to load.
+
 Run `scripts/custom-frontend/refresh --dry-run` to resolve the exact
-installed Nightly and check that the patch series replays. The default stock
-bundle is `/Applications/T3 Code (Nightly).app`. Override it with
-`T3_STOCK_APP` if needed.
+installed Nightly and check that the patch series replays. It compares the
+candidate with the local bundle receipt and prints the command to review the
+replayed custom commits. On a conflict, it stops at the first failing commit,
+names the files, and prints commands to inspect the custom changes and the
+target-side changes for those files. The default stock bundle is
+`/Applications/T3 Code (Nightly).app`. Override it with `T3_STOCK_APP` if needed.
 
 Run `scripts/custom-frontend/refresh --stage-only` to test and build a
 candidate in `.t3` while the installed frontend keeps running.
 
 The regular command tests and builds before replacing `apps/web/dist`. A
 conflict, failed test, or failed build leaves the current frontend in place.
-It uses one reusable build worktree when the candidate differs from the
-current checkout. The stock app reloads the watched folder after replacement.
-The previous bundle is removed after the replacement succeeds. To roll back a
-custom change, revert its commit on the custom branch and rerun the refresh.
-Keep the app pointed at `apps/web/dist`.
+The stock app reloads the watched folder after replacement. The previous
+bundle is removed after the replacement succeeds. To roll back a custom
+change, revert its commit on the custom branch and rerun the refresh. Keep
+the app pointed at `apps/web/dist`.
+
+### Maintaining the patch series
+
+Keep the series linear and give each feature a descriptive commit. Start a
+Nightly update with `--dry-run`, and use the printed commands to inspect any
+conflict before changing source. After a successful replay, a maintainer can
+continue in the main checkout from the candidate SHA printed by `--dry-run`.
+With a clean tree, create the next local `custom/frontend-<build>` branch at
+that SHA and update `base` and `base_commit` in `refresh` to the printed
+Nightly tag and stock commit. Commit the new base before running the build.
+The previous branch remains available for rollback.
+
+`refresh` builds from a clean main checkout whose HEAD matches the candidate.
+The existing bundle keeps loading from `apps/web/dist` while branches change.
+If the new Nightly changes dependencies, run `vp i --frozen-lockfile` in the
+main checkout before building.
+
+The main integration points are [Lineage](../../apps/web/src/components/chat/ThreadRelationshipsControl.tsx)
+and the [sidebar](../../apps/web/src/components/Sidebar.tsx). Keep Lineage layout and
+row selection in the adjacent `ThreadLineagePills.tsx` and
+`threadLineagePills.logic.ts` modules. Keep the desktop version check in
+`CustomFrontendHealth.tsx` and use the existing desktop update bridge.
 
 The command does not switch frontends, approve trust, start a server, or
 install a schedule.
