@@ -1235,7 +1235,7 @@ export function ThreadRelationshipsPanel(props: {
                 <ThreadDetailsControl
                   size="sm"
                   variant="ghost"
-                  part={related ? "meta" : "secondary"}
+                  part={related ? "icon" : "secondary"}
                   aria-label={
                     parentTitle
                       ? gt`Merge back to ${{ parentTitle }}`
@@ -1246,8 +1246,6 @@ export function ThreadRelationshipsPanel(props: {
                 >
                   {busyAction === "merge" ? (
                     <Spinner size="xs" />
-                  ) : related ? (
-                    <T>Merge back</T>
                   ) : (
                     <PullRequestGlyph.merged className="size-3" />
                   )}

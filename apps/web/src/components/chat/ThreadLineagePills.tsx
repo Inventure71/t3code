@@ -25,7 +25,6 @@ import {
   ThreadPillConnector,
 } from "../sidebar/SidebarThreadPill";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
-import { MiddleTruncate } from "../ui/middle-truncate";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import {
@@ -193,9 +192,7 @@ export function LineageWorkspaceDetails({
             <span className="break-all">{checkout}</span>
           </div>
           {path ? (
-            <div className="mt-0.5 ps-5 text-muted-foreground">
-              <MiddleTruncate value={path} className="flex" />
-            </div>
+            <div className="mt-0.5 ps-5 text-muted-foreground [overflow-wrap:anywhere]">{path}</div>
           ) : null}
         </div>
       ) : null}
