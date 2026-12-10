@@ -1,8 +1,10 @@
 import { useGT } from "gt-react";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
+import { isCustomMacFrontend } from "../../customMacFrontend";
 import {
   useLayoutEffect,
   useState,
+  type CSSProperties,
   type MouseEventHandler,
   type ReactNode,
   type RefObject,
@@ -51,15 +53,23 @@ export function ThreadDetailsCard({
   const popoverOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "popover"),
   );
-  const measurementKey = `${threadRef.environmentId}:${threadRef.threadId}:${preferredPlacement?.width ?? "popup"}:${contentKey}`;
+  const threadKey = `${threadRef.environmentId}:${threadRef.threadId}`;
+  const measurementKey = `${threadKey}:${preferredPlacement?.width ?? "popup"}:${contentKey}`;
   const [measurements, setMeasurements] = useState({
     key: measurementKey,
     heights: { full: 0, compact: 0 },
+    fittedFrame: null as { threadKey: string; height: number } | null,
   });
   const contentHeights =
     measurements.key === measurementKey ? measurements.heights : { full: 0, compact: 0 };
   const height = placement?.height ?? Math.max(0, (canvas?.container.height ?? 0) - 52);
   const density = resolveThreadDetailsCardDensity(height, contentHeights);
+  // A new thread starts at full density to measure its content. Keep that probe
+  // inside the outgoing frame until the incoming thread reaches its fitted density.
+  const measuringMaxHeight =
+    isCustomMacFrontend && measurements.fittedFrame?.threadKey !== threadKey
+      ? measurements.fittedFrame?.height
+      : undefined;
   const measureDetailsCard = canvas?.measureDetailsCard;
   const cardWidth = preferredPlacement?.width;
   // The mode derives from canvas measurements, the preview frame and the
@@ -81,10 +91,11 @@ export function ThreadDetailsCard({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the card's DOM height via ResizeObserver and reports it to the canvas
   useLayoutEffect(() => {
     const element = contentElement;
-    if (!element || density === "essential") return;
+    if (!element || (density === "essential" && !isCustomMacFrontend)) return;
+    const frame = element.closest<HTMLElement>("[data-thread-details-card]");
     const measure = () => {
-      const frame = element.closest<HTMLElement>("[data-thread-details-card]");
-      const next = element.offsetHeight + (frame ? frame.offsetHeight - frame.clientHeight : 0);
+      const frameHeight = frame?.offsetHeight ?? 0;
+      const next = element.offsetHeight + (frame ? frameHeight - frame.clientHeight : 0);
       // PR and issue lists, servers, repositories, tasks, lineage, side chats and automations scroll as they grow.
       // Counting them toward density would hide the section and workspace controls when the user asks to see more.
       const lists = element.querySelectorAll<HTMLElement>(
@@ -93,10 +104,24 @@ export function ThreadDetailsCard({
       const fittingHeight =
         next - Array.from(lists).reduce((sum, list) => sum + list.offsetHeight, 0);
       setMeasurements((current) => {
-        const heights = current.key === measurementKey ? current.heights : { full: 0, compact: 0 };
-        return current.key === measurementKey && heights[density] === fittingHeight
+        const previous = current.key === measurementKey ? current.heights : { full: 0, compact: 0 };
+        const heights =
+          density === "essential" || previous[density] === fittingHeight
+            ? previous
+            : { ...previous, [density]: fittingHeight };
+        const fittedFrame =
+          isCustomMacFrontend &&
+          frameHeight > 0 &&
+          resolveThreadDetailsCardDensity(height, heights) === density &&
+          (current.fittedFrame?.threadKey !== threadKey ||
+            current.fittedFrame.height !== frameHeight)
+            ? { threadKey, height: frameHeight }
+            : current.fittedFrame;
+        return current.key === measurementKey &&
+          current.heights === heights &&
+          current.fittedFrame === fittedFrame
           ? current
-          : { key: measurementKey, heights: { ...heights, [density]: fittingHeight } };
+          : { key: measurementKey, heights, fittedFrame };
       });
       // Only the laid-out DOM knows the full card height, and the canvas keeps preview
       // frames clear of it, so it is reported from this measure effect.
@@ -109,11 +134,13 @@ export function ThreadDetailsCard({
       }
     };
     measure();
-    return observeResize(element, measure);
+    return observeResize(isCustomMacFrontend && frame ? [element, frame] : element, measure);
   }, [
     contentElement,
     density,
     measurementKey,
+    height,
+    threadKey,
     cardWidth,
     measureDetailsCard,
     environmentId,
@@ -124,9 +151,15 @@ export function ThreadDetailsCard({
       className={cn(
         "dropdown-glass isolate contain-paint grid max-h-full grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl",
         mode === "popover" &&
-          "max-h-[min(calc(100dvh-6.5rem),calc(var(--available-height,100dvh)-1rem))]",
+          "max-h-[min(var(--details-measuring-height,100dvh),calc(100dvh-6.5rem),calc(var(--available-height,100dvh)-1rem))]",
       )}
-      style={placement ? { maxHeight: height } : undefined}
+      style={
+        placement
+          ? { maxHeight: Math.min(height, measuringMaxHeight ?? height) }
+          : measuringMaxHeight === undefined
+            ? undefined
+            : ({ "--details-measuring-height": `${measuringMaxHeight}px` } as CSSProperties)
+      }
       onContextMenu={onContextMenu}
       data-thread-details-card
     >

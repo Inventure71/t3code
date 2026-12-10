@@ -25260,7 +25260,6 @@
   "f166f0be690490b4": "sidebar grouping pill header icon hide",
   "4fb4ad284786460c": "Snooze is unavailable while this thread is starting or has a pending request.",
   "5257c43f5cb6bf20": "Lampa lawa",
-  "e5d11939e8e67ec9": "Wymaga Twojej uwagi",
   "1f43815debf2f947": [["running"], " w toku"],
   "8ce8e16772d48f02": [["attention"], " wymaga uwagi"],
   "7fc89bebd8408247": [["done"], " ukończono"],
@@ -25278,5 +25277,12 @@
   "9f0194c775912765": "Wersja niedostępna",
   "ca1861383e67b881": ["Worktree · ", ["name"]],
   "cae3fc8ae7302c45": "Własny interfejs jest zgodny z tą wersją Nightly",
-  "de50015b1ed2d093": "Brak aktywnych agentów"
+  "de50015b1ed2d093": "Brak aktywnych agentów",
+  "8dcf6f51fc72a27a": "Delegowano z",
+  "1a7607803e04e69e": "Przeniesienie kontekstu",
+  "71012dae47a55aa3": "Agent nadrzędny",
+  "b7baba85924d8b52": "Rozgałęziono z",
+  "ae995bf13359c919": "Odgałęzienie",
+  "63d2a4b04b435711": "Scal ze źródłem",
+  "604b829def8535e6": "Powiązane wątki"
 }

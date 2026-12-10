@@ -23451,7 +23451,6 @@
   "f166f0be690490b4": "sidebar grouping pill header icon hide",
   "4fb4ad284786460c": "Snooze is unavailable while this thread is starting or has a pending request.",
   "5257c43f5cb6bf20": "Lavalampa",
-  "e5d11939e8e67ec9": "Behöver din uppmärksamhet",
   "1f43815debf2f947": [["running"], " pågår"],
   "8ce8e16772d48f02": [["attention"], " behöver åtgärdas"],
   "7fc89bebd8408247": [["done"], " klara"],
@@ -23469,5 +23468,12 @@
   "9f0194c775912765": "Versionen är inte tillgänglig",
   "ca1861383e67b881": ["Worktree · ", ["name"]],
   "cae3fc8ae7302c45": "Det anpassade gränssnittet matchar denna Nightly-version",
-  "de50015b1ed2d093": "Inga aktiva agenter"
+  "de50015b1ed2d093": "Inga aktiva agenter",
+  "8dcf6f51fc72a27a": "Delegerat från",
+  "1a7607803e04e69e": "Kontextöverföring",
+  "71012dae47a55aa3": "Överordnad agent",
+  "b7baba85924d8b52": "Förgrenat från",
+  "ae995bf13359c919": "Förgrening",
+  "63d2a4b04b435711": "Sammanfoga med källan",
+  "604b829def8535e6": "Relaterade trådar"
 }

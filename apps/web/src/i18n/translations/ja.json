@@ -22571,7 +22571,6 @@
   "f166f0be690490b4": "sidebar grouping pill header icon hide",
   "4fb4ad284786460c": "Snooze is unavailable while this thread is starting or has a pending request.",
   "5257c43f5cb6bf20": "ラバランプ",
-  "e5d11939e8e67ec9": "対応が必要です",
   "1f43815debf2f947": [["running"], " 件実行中"],
   "8ce8e16772d48f02": [["attention"], " 件要対応"],
   "7fc89bebd8408247": [["done"], " 件完了"],
@@ -22589,5 +22588,12 @@
   "9f0194c775912765": "バージョンを取得できません",
   "ca1861383e67b881": ["ワークツリー · ", ["name"]],
   "cae3fc8ae7302c45": "カスタムフロントエンドはこの Nightly と一致しています",
-  "de50015b1ed2d093": "稼働中のエージェントはいません"
+  "de50015b1ed2d093": "稼働中のエージェントはいません",
+  "8dcf6f51fc72a27a": "委任元",
+  "1a7607803e04e69e": "コンテキストの転送",
+  "71012dae47a55aa3": "親エージェント",
+  "b7baba85924d8b52": "フォーク元",
+  "ae995bf13359c919": "フォーク",
+  "63d2a4b04b435711": "元にマージ",
+  "604b829def8535e6": "関連スレッド"
 }

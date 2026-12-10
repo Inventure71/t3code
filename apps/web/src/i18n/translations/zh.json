@@ -22026,7 +22026,6 @@
   "f166f0be690490b4": "sidebar grouping pill header icon hide",
   "4fb4ad284786460c": "Snooze is unavailable while this thread is starting or has a pending request.",
   "5257c43f5cb6bf20": "熔岩灯",
-  "e5d11939e8e67ec9": "需要您处理",
   "1f43815debf2f947": [["running"], " 个正在运行"],
   "8ce8e16772d48f02": [["attention"], " 个需要处理"],
   "7fc89bebd8408247": [["done"], " 个已完成"],
@@ -22044,5 +22043,12 @@
   "9f0194c775912765": "无法获取版本",
   "ca1861383e67b881": ["工作树 · ", ["name"]],
   "cae3fc8ae7302c45": "自定义前端与此 Nightly 版本匹配",
-  "de50015b1ed2d093": "没有活动的代理"
+  "de50015b1ed2d093": "没有活动的代理",
+  "8dcf6f51fc72a27a": "委派来源",
+  "1a7607803e04e69e": "上下文转移",
+  "71012dae47a55aa3": "父代理",
+  "b7baba85924d8b52": "派生自",
+  "ae995bf13359c919": "派生线程",
+  "63d2a4b04b435711": "合并回源线程",
+  "604b829def8535e6": "相关线程"
 }

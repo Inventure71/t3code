@@ -22403,7 +22403,6 @@
   "f166f0be690490b4": "sidebar grouping pill header icon hide",
   "4fb4ad284786460c": "Snooze is unavailable while this thread is starting or has a pending request.",
   "5257c43f5cb6bf20": "라바 램프",
-  "e5d11939e8e67ec9": "확인이 필요합니다",
   "1f43815debf2f947": [["running"], "개 실행 중"],
   "8ce8e16772d48f02": [["attention"], "개 확인 필요"],
   "7fc89bebd8408247": [["done"], "개 완료"],
@@ -22421,5 +22420,12 @@
   "9f0194c775912765": "버전을 확인할 수 없음",
   "ca1861383e67b881": ["워크트리 · ", ["name"]],
   "cae3fc8ae7302c45": "사용자 지정 프런트엔드가 이 Nightly와 일치합니다",
-  "de50015b1ed2d093": "활성 에이전트가 없습니다"
+  "de50015b1ed2d093": "활성 에이전트가 없습니다",
+  "8dcf6f51fc72a27a": "위임한 스레드",
+  "1a7607803e04e69e": "컨텍스트 전달",
+  "71012dae47a55aa3": "상위 에이전트",
+  "b7baba85924d8b52": "포크 원본",
+  "ae995bf13359c919": "포크",
+  "63d2a4b04b435711": "원본에 병합",
+  "604b829def8535e6": "관련 스레드"
 }

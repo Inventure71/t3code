@@ -10,6 +10,8 @@ import type {
   OrchestrationV2Subagent,
   OrchestrationV2ThreadShell,
   ThreadId,
+  EnvironmentId,
+  ScopedThreadRef,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
@@ -20,8 +22,7 @@ export interface LineagePillRow<T> {
   readonly parentId: string | null;
   readonly row: T;
   readonly status: string | null;
-  readonly completedAtMs: number | null;
-  readonly attention: boolean;
+  readonly request: LineageHumanRequest | null;
 }
 
 export interface LineagePillNode<T> extends LineagePillRow<T> {
@@ -29,7 +30,7 @@ export interface LineagePillNode<T> extends LineagePillRow<T> {
   readonly contextOnly: boolean;
 }
 
-const RECENT_COMPLETION_MS = 5 * 60 * 1_000;
+export type LineageHumanRequest = "approval" | "input";
 const runningStatuses = new Set([
   "pending",
   "preparing",
@@ -38,29 +39,18 @@ const runningStatuses = new Set([
   "running",
   "in_progress",
   "waiting",
+  "blocked",
 ]);
 export function isLineageRunning(status: string | null) {
   return status !== null && runningStatuses.has(status);
 }
 
-const terminalStatuses = new Set([
-  "cancelled",
-  "completed",
-  "error",
-  "failed",
-  "idle",
-  "interrupted",
-  "rolled_back",
-]);
-
 export function deriveLineagePills<T>(
   rows: ReadonlyArray<LineagePillRow<T>>,
   mode: LineagePillMode,
-  nowMs: number,
 ): {
   readonly roots: ReadonlyArray<LineagePillNode<T>>;
   readonly counts: { readonly running: number; readonly attention: number; readonly done: number };
-  readonly nextDeadlineMs: number | null;
 } {
   const rowsById = new Map<string, LineagePillRow<T>>();
   for (const row of rows) {
@@ -79,7 +69,6 @@ export function deriveLineagePills<T>(
 
   const visited = new Set<string>();
   const counts = { running: 0, attention: 0, done: 0 };
-  let nextDeadlineMs: number | null = null;
   const visit = (row: LineagePillRow<T>): LineagePillNode<T> | null => {
     if (visited.has(row.id)) return null;
     visited.add(row.id);
@@ -90,27 +79,12 @@ export function deriveLineagePills<T>(
       if (node) children.push(node);
     }
 
-    const status = row.status ?? "";
-    const failed = status === "failed" || status === "error";
-    const deadline =
-      row.completedAtMs !== null && Number.isFinite(row.completedAtMs)
-        ? row.completedAtMs + RECENT_COMPLETION_MS
-        : null;
-    const canExpire =
-      mode === "active" &&
-      terminalStatuses.has(status) &&
-      !row.attention &&
-      !(failed && deadline === null);
-    const contextOnly = canExpire && (deadline === null || deadline <= nowMs);
+    const active = isLineageRunning(row.status);
+    const contextOnly = mode === "active" && !active && row.request === null;
     if (contextOnly && children.length === 0) return null;
-    if (!contextOnly) {
-      if (canExpire && deadline !== null) {
-        nextDeadlineMs = Math.min(nextDeadlineMs ?? deadline, deadline);
-      }
-      if (row.attention || failed) counts.attention += 1;
-      else if (isLineageRunning(status)) counts.running += 1;
-      else if (status === "completed" || status === "idle") counts.done += 1;
-    }
+    if (row.request !== null) counts.attention += 1;
+    else if (active) counts.running += 1;
+    else if (!contextOnly && row.status === "completed") counts.done += 1;
     return { ...row, children, contextOnly };
   };
 
@@ -124,7 +98,7 @@ export function deriveLineagePills<T>(
     const root = visit(row);
     if (root) roots.push(root);
   }
-  return { roots, counts, nextDeadlineMs };
+  return { roots, counts };
 }
 
 export type RemoteSubagent = OrchestrationV2Subagent & {
@@ -136,18 +110,18 @@ export type AgentPillRow =
   | RemoteAgentRow
   | { readonly native: OrchestrationV2Subagent };
 
-export function childNeedsAttention(thread: OrchestrationV2ThreadShell | null | undefined) {
-  if (!thread) return false;
+export function childHumanRequest(
+  thread: OrchestrationV2ThreadShell | null | undefined,
+): LineageHumanRequest | null {
+  if (!thread) return null;
   const request = subagentRequest(thread);
-  return (
-    request === "approval" ||
-    (request === "user_input" &&
-      (thread.pendingRuntimeRequest == null || thread.pendingRuntimeRequest.userOnly === true))
-  );
-}
-
-function epochMillis(date: DateTime.Utc | null | undefined) {
-  return date == null ? null : DateTime.toEpochMillis(date);
+  if (request === "approval" && thread.pendingRuntimeRequest?.kind !== "dynamic_tool_call") {
+    return "approval";
+  }
+  return request === "user_input" &&
+    (thread.pendingRuntimeRequest == null || thread.pendingRuntimeRequest.userOnly === true)
+    ? "input"
+    : null;
 }
 
 function lineageThreadKey(threadId: ThreadId) {
@@ -156,6 +130,12 @@ function lineageThreadKey(threadId: ThreadId) {
 
 export function buildLineageAgentRows(input: {
   threadId: ThreadId;
+  environmentId: EnvironmentId;
+  childInputs: ReadonlyArray<{
+    environmentId: EnvironmentId;
+    id: ThreadId;
+    source: OrchestrationV2ThreadShell;
+  }>;
   graph: ThreadRelationshipGraph;
   childRows: ReadonlyArray<ThreadRelationshipWalkRow>;
   remoteRows: ReadonlyArray<RemoteAgentRow>;
@@ -165,6 +145,14 @@ export function buildLineageAgentRows(input: {
   isHiddenRelation: (threadId: ThreadId) => boolean;
 }): LineagePillRow<AgentPillRow>[] {
   const agentRows: LineagePillRow<AgentPillRow>[] = [];
+  const childInputs = new Map(
+    input.childInputs.map((child) => [
+      scopedThreadKey({ environmentId: child.environmentId, threadId: child.id }),
+      child.source,
+    ]),
+  );
+  const humanRequest = (ref: ScopedThreadRef, shell?: OrchestrationV2ThreadShell | null) =>
+    childHumanRequest(childInputs.get(scopedThreadKey(ref)) ?? shell);
   const childRows = [...input.childRows];
   const directIds = new Set(childRows.map((row) => row.threadId));
   const descendantIds = new Set(input.descendants.map((thread) => thread.id));
@@ -222,8 +210,7 @@ export function buildLineageAgentRows(input: {
           : lineageThreadKey(row.edge.sourceThreadId)),
       row,
       status: row.edge.status,
-      attention: childNeedsAttention(shell),
-      completedAtMs: epochMillis(shell?.latestRunCompletedAt ?? agent?.completedAt),
+      request: humanRequest({ environmentId: input.environmentId, threadId: row.threadId }, shell),
     });
   }
   for (const row of latestRemoteRows.values()) {
@@ -232,8 +219,7 @@ export function buildLineageAgentRows(input: {
       parentId: keyByAgentId.get(row.remote.parentNodeId) ?? null,
       row,
       status: row.remote.status,
-      attention: false,
-      completedAtMs: epochMillis(row.remote.completedAt),
+      request: humanRequest(row.remote.remoteChild),
     });
   }
   for (const agent of input.eligible) {
@@ -243,8 +229,7 @@ export function buildLineageAgentRows(input: {
       parentId: keyByAgentId.get(agent.parentNodeId) ?? null,
       row: { native: agent },
       status: agent.status,
-      attention: false,
-      completedAtMs: epochMillis(agent.completedAt),
+      request: null,
     });
   }
   return agentRows;

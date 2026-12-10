@@ -23610,7 +23610,6 @@
   "f166f0be690490b4": "sidebar grouping pill header icon hide",
   "4fb4ad284786460c": "Snooze is unavailable while this thread is starting or has a pending request.",
   "5257c43f5cb6bf20": "Lámpara de lava",
-  "e5d11939e8e67ec9": "Requiere tu atención",
   "1f43815debf2f947": [["running"], " en ejecución"],
   "8ce8e16772d48f02": [["attention"], " requieren atención"],
   "7fc89bebd8408247": [["done"], " completados"],
@@ -23628,5 +23627,12 @@
   "9f0194c775912765": "Versión no disponible",
   "ca1861383e67b881": ["Worktree · ", ["name"]],
   "cae3fc8ae7302c45": "La interfaz personalizada coincide con esta versión de Nightly",
-  "de50015b1ed2d093": "No hay agentes activos"
+  "de50015b1ed2d093": "No hay agentes activos",
+  "8dcf6f51fc72a27a": "Delegado desde",
+  "1a7607803e04e69e": "Transferencia de contexto",
+  "71012dae47a55aa3": "Agente principal",
+  "b7baba85924d8b52": "Derivado de",
+  "ae995bf13359c919": "Derivación",
+  "63d2a4b04b435711": "Fusionar con el origen",
+  "604b829def8535e6": "Hilos relacionados"
 }

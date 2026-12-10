@@ -1,63 +1,51 @@
-import type { OrchestrationV2ThreadShell, EnvironmentId } from "@t3tools/contracts";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import type { OrchestrationV2ThreadShell, EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import {
   BotIcon,
   CheckIcon,
-  CircleAlertIcon,
   CircleDashedIcon,
-  CircleDotDashedIcon,
+  CircleXIcon,
+  ClockIcon,
+  FolderGit2Icon,
+  FolderIcon,
+  PauseIcon,
+  ShieldQuestionIcon,
+  SquareIcon,
   TriangleAlertIcon,
+  type LucideIcon,
 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { useEnvironment, useEnvironmentMachines } from "~/state/environments";
+import { useProject } from "~/state/entities";
 import {
   SidebarThreadPill,
   THREAD_PILL_PADDING,
   ThreadPillConnector,
-  threadPillOutline,
 } from "../sidebar/SidebarThreadPill";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { MiddleTruncate } from "../ui/middle-truncate";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import {
-  isLineageRunning,
+  type LineageHumanRequest,
   type LineagePillMode,
   type LineagePillNode,
 } from "./threadLineagePills.logic";
 
-export function LineagePillButton({
-  status,
-  attention,
-  ...props
-}: ComponentProps<"button"> & {
-  status: string | null;
-  attention: boolean;
-}) {
+export function LineagePillButton(props: ComponentProps<"button">) {
   return (
     <button
       {...props}
       type="button"
-      className={cn(lineagePillClass(status, attention), props.className)}
+      data-lineage-agent-row=""
+      className={cn(
+        "relative min-h-0 min-w-0 w-full cursor-pointer rounded-md text-start text-sidebar-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        props.className,
+      )}
       style={{ padding: THREAD_PILL_PADDING }}
     />
-  );
-}
-
-function lineagePillClass(status: string | null, attention: boolean) {
-  const running = isLineageRunning(status);
-  const state =
-    attention || status === "failed" || status === "error"
-      ? "urgent"
-      : status === "waiting"
-        ? "waiting"
-        : running
-          ? "running"
-          : status === "completed"
-            ? "done"
-            : "default";
-  return cn(
-    "relative h-auto min-h-0 min-w-0 w-full cursor-pointer overflow-hidden rounded-md bg-sidebar-row-hover/40 text-start text-sidebar-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-    threadPillOutline(state, running),
   );
 }
 
@@ -66,60 +54,54 @@ export function LineagePillContent({
   fallbackLabel,
   thread,
   title,
-  relationshipIcon: RelationshipIcon,
   provider,
   status,
-  attention,
+  request,
+  contextOnly = false,
   elapsed,
 }: {
   environmentId: EnvironmentId | null;
   fallbackLabel?: string | undefined;
   thread?: OrchestrationV2ThreadShell | null | undefined;
   title: string;
-  relationshipIcon?: ComponentProps<typeof ThreadRelationshipIcon>["fallbackIcon"];
   provider?: ReactNode;
   status: string | null;
-  attention: boolean;
+  request: LineageHumanRequest | null;
+  contextOnly?: boolean | undefined;
   elapsed?: ReactNode;
 }) {
   const gt = useGT();
   const m = useMessages();
   const environment = useEnvironment(environmentId);
   const machines = useEnvironmentMachines();
-  const worktree = thread?.worktreePath;
-  const branch = thread?.branch;
-  let checkout: ComponentProps<typeof SidebarThreadPill>["checkout"] = null;
-  if (worktree) {
-    const name = branch ?? worktree.split(/[\\/]/).filter(Boolean).at(-1) ?? worktree;
-    const label = gt`Worktree · ${{ name }}`;
-    checkout = { kind: "worktree", label, detail: `${label} · ${worktree}` };
-  } else if (thread) {
-    const label = branch ? gt`Project checkout · ${{ branch }}` : gt`Project checkout`;
-    checkout = { kind: "checkout", label, detail: label };
+  const checkout = thread
+    ? thread.worktreePath
+      ? { kind: "worktree" as const, label: gt({ context: "field label" })`Worktree` }
+      : { kind: "checkout" as const, label: gt`Project checkout` }
+    : null;
+  if (contextOnly) {
+    return <span className="block truncate text-xs text-muted-foreground">{title}</span>;
   }
-  const running = isLineageRunning(status);
-  const failed = status === "failed" || status === "error";
-  const Icon =
-    attention || failed
-      ? CircleAlertIcon
-      : status === "completed"
-        ? CheckIcon
-        : status === "waiting"
-          ? CircleDotDashedIcon
-          : running
-            ? CircleDashedIcon
-            : null;
-  const label = attention ? gt`Needs your attention` : threadRelationshipStatusLabel(status, m);
+  const running = status === "running" || status === "in_progress";
+  const label =
+    request === "approval"
+      ? gt`Needs approval`
+      : request === "input"
+        ? gt`Needs input`
+        : threadRelationshipStatusLabel(status, m);
+  let Icon = ClockIcon;
+  if (request === "approval") Icon = ShieldQuestionIcon;
+  else if (request === "input") Icon = TriangleAlertIcon;
+  else if (running) Icon = CircleDashedIcon;
+  else if (status === "waiting" || status === "blocked") Icon = PauseIcon;
+  else if (status === "completed") Icon = CheckIcon;
+  else if (status === "failed" || status === "error") Icon = CircleXIcon;
+  else if (status === "cancelled" || status === "interrupted" || status === "rolled_back")
+    Icon = SquareIcon;
+
   return (
     <SidebarThreadPill
-      title={
-        <>
-          {RelationshipIcon ? (
-            <RelationshipIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
-          ) : null}
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
-        </>
-      }
+      title={<span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>}
       trailing={null}
       environmentLabel={environment?.label ?? fallbackLabel ?? null}
       environmentMachine={
@@ -128,24 +110,106 @@ export function LineagePillContent({
       checkout={checkout}
       provider={provider}
       working={
-        Icon ? (
+        status !== null || request !== null ? (
           <span
+            data-lineage-status=""
             className={cn(
               "inline-flex items-center gap-1",
-              attention || failed
-                ? "text-error-foreground"
+              request
+                ? "text-foreground"
                 : running
                   ? "text-info-foreground"
-                  : "text-success",
+                  : "text-muted-foreground",
             )}
           >
-            <Icon aria-hidden className="size-3.5 shrink-0" />
-            <span className="sr-only">{label}</span>
-            {running ? elapsed : null}
+            <Icon aria-hidden className="shrink-0" />
+            <span>{label}</span>
+            {running && !request ? elapsed : null}
           </span>
         ) : null
       }
     />
+  );
+}
+
+export function LineageRelatedContent({
+  icon: Icon,
+  label,
+  title,
+}: {
+  icon: LucideIcon;
+  label: string;
+  title: string;
+}) {
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+      <span className="max-w-2/5 shrink-0 truncate text-2xs text-muted-foreground">{label}</span>
+      <span className="min-w-0 truncate text-xs font-medium">{title}</span>
+    </span>
+  );
+}
+
+export function LineageWorkspaceDetails({
+  environmentId,
+  fallbackLabel,
+  thread,
+  projectId,
+  projectRoot,
+}: {
+  environmentId: EnvironmentId | null;
+  fallbackLabel?: string | undefined;
+  thread?: Pick<OrchestrationV2ThreadShell, "branch" | "worktreePath"> | undefined;
+  projectId?: ProjectId | undefined;
+  projectRoot?: string | undefined;
+}) {
+  const gt = useGT();
+  const environment = useEnvironment(environmentId);
+  const machines = useEnvironmentMachines();
+  const device = environment?.label ?? fallbackLabel;
+  const project = useProject(
+    projectRoot === undefined && projectId !== undefined && environmentId !== null
+      ? scopeProjectRef(environmentId, projectId)
+      : null,
+  );
+  const path = thread?.worktreePath ?? projectRoot ?? project?.workspaceRoot;
+  const branch = thread?.branch;
+  const worktree = thread?.worktreePath != null;
+  const Icon = worktree ? FolderGit2Icon : FolderIcon;
+  const checkout = worktree
+    ? branch
+      ? gt`Worktree · ${{ name: branch }}`
+      : gt({ context: "field label" })`Worktree`
+    : branch
+      ? gt`Project checkout · ${{ branch }}`
+      : gt`Project checkout`;
+
+  return (
+    <>
+      {thread ? (
+        <div className="min-w-0">
+          <div className="flex min-w-0 items-center gap-2">
+            <Icon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+            <span className="break-all">{checkout}</span>
+          </div>
+          {path ? (
+            <div className="mt-0.5 ps-5 text-muted-foreground">
+              <MiddleTruncate value={path} className="flex" />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {device ? (
+        <div className="flex min-w-0 items-center gap-2">
+          <EnvironmentMachineIcon
+            aria-hidden
+            kind={(environmentId === null ? undefined : machines.get(environmentId)) ?? "server"}
+            className="size-3 shrink-0 text-muted-foreground"
+          />
+          <span className="truncate">{device}</span>
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -244,7 +308,7 @@ export function LineagePillBranches<T>({
           className={cn("start-0 text-foreground opacity-25", depth > 0 && index === 0 && "-top-1")}
         />
       ) : null}
-      <div className={cn(node.contextOnly && "opacity-65")}>{render(node)}</div>
+      {render(node)}
       {node.children.length > 0 ? (
         <ul className="m-0 list-none p-0 pt-1">
           <LineagePillBranches nodes={node.children} render={render} depth={depth + 1} />

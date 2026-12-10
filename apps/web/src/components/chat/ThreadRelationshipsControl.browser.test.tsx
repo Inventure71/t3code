@@ -3,10 +3,12 @@ import {
   EnvironmentId,
   NodeId,
   ThreadId,
+  RuntimeRequestId,
   ProviderInstanceId,
   ProviderDriverKind,
   IsoDateTime,
   type OrchestrationV2ThreadFamily,
+  type OrchestrationV2PendingRuntimeRequestSummary,
   type ServerProvider,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -14,8 +16,6 @@ import * as DateTime from "effect/DateTime";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
-
-import "~/index.css";
 
 const state = vi.hoisted(() => ({
   projection: null as unknown,
@@ -81,6 +81,8 @@ vi.mock(import("../../state/entities"), () => ({
       : [(state.projection as { thread: unknown }).thread, ...state.relatedShells]) as never,
   useDescendantSubagentShells: () => [],
   useProjects: (() => []) as never,
+  useProject: () => null,
+  useChildThreadInputs: () => [],
   useHiddenThreadKeys: (() => new Set()) as never,
   useAnyEnvironmentHiding: (() => false) as never,
 }));
@@ -155,7 +157,7 @@ it.each([["merge", "Could not merge back"]])(
   async (action, title) => {
     setup();
     await using screen = await render(
-      <ToastProvider timeout={0}>
+      <ToastProvider timeout={0} position="bottom-right">
         <div style={{ width: "17.5rem" }}>
           <ThreadRelationshipsPanel
             environmentId={environmentId}
@@ -292,13 +294,75 @@ it("opens an idle child beside the thread, and in its place with the modifier", 
   expect(panel().surfaces).toHaveLength(1);
 });
 
-it("uses the same custom pill for related rows and agents, with accurate workspace labels", async () => {
+it("keeps Active focused on live agents and shows workspace details on hover", async () => {
   setup();
   const projection = makeThreadProjectionFixture();
-  const old = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
+  const now = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
+  using _clock = vi.spyOn(Date, "now").mockReturnValue(DateTime.toEpochMillis(now));
   const sourceId = ThreadId.make("source");
-  const agentId = ThreadId.make("worktree-agent");
   const providerId = ProviderInstanceId.make("codex-hub");
+  const agent = (
+    slug: string,
+    title: string,
+    status: "running" | "waiting" | "completed",
+    pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null = null,
+  ) => {
+    const id = ThreadId.make(slug);
+    return {
+      task: {
+        id: NodeId.make(slug),
+        childThreadId: id,
+        parentNodeId: NodeId.make("parent"),
+        origin: "app_owned" as const,
+        driver: "codex",
+        providerInstanceId: providerId,
+        status,
+        title,
+        startedAt: now,
+        completedAt: status === "completed" ? now : null,
+        updatedAt: now,
+      },
+      shell: {
+        ...projection.thread,
+        id,
+        title,
+        status,
+        branch: "feature-agent",
+        worktreePath: "/worktrees/feature-agent",
+        providerInstanceId: providerId,
+        modelSelection: { ...projection.thread.modelSelection, instanceId: providerId },
+        lineage: {
+          rootThreadId: threadId,
+          parentThreadId: threadId,
+          relationshipToParent: "subagent" as const,
+        },
+        pendingRuntimeRequest,
+      },
+    };
+  };
+  const coordinator = agent("coordinator", "Finished coordinator", "completed");
+  const working = agent("working", "Worktree agent", "running");
+  const agents = [
+    coordinator,
+    { ...working, task: { ...working.task, parentNodeId: coordinator.task.id } },
+    agent("done", "Finished agent", "completed"),
+    agent("ordinary", "Ordinary question", "waiting", {
+      id: RuntimeRequestId.make("ordinary"),
+      kind: "user_input",
+      createdAt: now,
+    }),
+    agent("secure", "Secure card", "waiting", {
+      id: RuntimeRequestId.make("secure"),
+      kind: "user_input",
+      createdAt: now,
+      userOnly: true,
+    }),
+    agent("approval", "Approval card", "waiting", {
+      id: RuntimeRequestId.make("approval"),
+      kind: "command",
+      createdAt: now,
+    }),
+  ];
   state.projection = {
     ...projection,
     thread: {
@@ -306,21 +370,7 @@ it("uses the same custom pill for related rows and agents, with accurate workspa
       id: threadId,
       lineage: { rootThreadId: sourceId, parentThreadId: sourceId, relationshipToParent: "fork" },
     },
-    subagents: [
-      {
-        id: NodeId.make("agent"),
-        childThreadId: agentId,
-        parentNodeId: NodeId.make("parent"),
-        origin: "app_owned",
-        driver: "codex",
-        providerInstanceId: providerId,
-        status: "completed",
-        title: "Worktree agent",
-        startedAt: old,
-        completedAt: old,
-        updatedAt: old,
-      },
-    ],
+    subagents: agents.map(({ task }) => task),
   };
   state.connectedEnvironment = environmentId;
   state.providers = new Map([
@@ -347,16 +397,7 @@ it("uses the same custom pill for related rows and agents, with accurate workspa
   ]);
   state.relatedShells = [
     { ...projection.thread, id: sourceId, title: "Source", branch: "main", status: "idle" },
-    {
-      ...projection.thread,
-      id: agentId,
-      title: "Worktree agent",
-      status: "completed",
-      branch: "feature-agent",
-      worktreePath: "/worktrees/feature-agent",
-      providerInstanceId: providerId,
-      modelSelection: { ...projection.thread.modelSelection, instanceId: providerId },
-    },
+    ...agents.map(({ shell }) => shell),
   ];
   await using screen = await render(
     <div style={{ width: "17.5rem" }}>
@@ -369,14 +410,28 @@ it("uses the same custom pill for related rows and agents, with accurate workspa
     </div>,
     { router: "/environment/fork" },
   );
-  const source = screen.getByRole("button", { name: /Source Idle/ });
-  await expect.element(source.getByText("Project checkout · main")).toBeVisible();
-  await expect.element(screen.getByText("No active agents")).toBeVisible();
-  await expect.element(screen.getByText("Worktree agent")).not.toBeInTheDocument();
-
-  await screen.getByRole("button", { name: "All", exact: true }).click();
+  const source = screen.getByRole("button", { name: /Forked from Source/ });
+  await expect.element(source).toBeVisible();
+  expect(source.element().querySelector("[data-sidebar-thread-pill]")).toBeNull();
   const title = screen.getByText("Worktree agent", { exact: true });
   await expect.element(title).toBeVisible();
+  const context = screen.getByRole("button", { name: "Finished coordinator" });
+  await expect.element(context).toBeVisible();
+  expect(context.element().querySelector("[data-sidebar-thread-pill]")).toBeNull();
+  expect(
+    title.element().compareDocumentPosition(source.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  await expect.element(screen.getByText("Finished agent")).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: /Ordinary question.*Waiting/ }))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /Secure card.*Needs input/ }))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /Approval card.*Needs approval/ }))
+    .toBeVisible();
+
   const pill = title.element().closest("[data-sidebar-thread-pill]")!;
   expect(
     pill.querySelector("[data-sidebar-pill-title] [data-sidebar-pill-provider]")?.textContent,
@@ -387,16 +442,23 @@ it("uses the same custom pill for related rows and agents, with accurate workspa
       ?.getAttribute("aria-label"),
   ).toBe("Linked machine");
   expect(pill.querySelector("[data-sidebar-pill-checkout]")?.getAttribute("aria-label")).toBe(
-    "Worktree · feature-agent · /worktrees/feature-agent",
+    "Worktree",
   );
+  expect(pill.textContent).not.toContain("feature-agent");
   expect(pill.querySelector("[data-sidebar-pill-provider] .size-2.rounded-full")).toBeNull();
+  const row = title.element().closest<HTMLButtonElement>("[data-lineage-agent-row]")!;
+  expect(getComputedStyle(row).borderTopWidth).toBe("0px");
+  await title.hover();
+  await expect.element(page.getByText("Worktree · feature-agent", { exact: true })).toBeVisible();
 
+  await screen.getByRole("button", { name: "All", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: /Finished agent.*Done/ })).toBeVisible();
   await screen.getByRole("button", { name: "Legacy", exact: true }).click();
-  await expect.element(source).toBeVisible();
-  expect(source.element().querySelector("[data-sidebar-thread-pill]")).toBeNull();
+  await expect.element(screen.getByRole("button", { name: /Source Idle/ })).toBeVisible();
   await screen.getByRole("button", { name: /Previous agents/ }).click();
-  await expect.element(title).toBeVisible();
-  expect(title.element().closest("[data-sidebar-thread-pill]")).toBeNull();
+  const finished = screen.getByText("Finished agent", { exact: true });
+  await expect.element(finished).toBeVisible();
+  expect(finished.element().closest("[data-sidebar-thread-pill]")).toBeNull();
 });
 
 it("lays a right-to-left parent thread title out right to left", async () => {

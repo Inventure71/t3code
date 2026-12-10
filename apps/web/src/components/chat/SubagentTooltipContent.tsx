@@ -41,6 +41,7 @@ export function SubagentTooltipContent(props: {
   providers?: ReadonlyArray<ServerProvider> | undefined;
   driver?: ProviderDriverKind | undefined;
   elapsed?: ReactNode;
+  workspaceDetails?: ReactNode;
   parentThread?: Pick<OrchestrationV2ThreadShell, "projectId" | "worktreePath"> | undefined;
   childThread?:
     | Pick<OrchestrationV2ThreadShell, "branch" | "worktreePath" | "modelSelection">
@@ -197,17 +198,20 @@ export function SubagentTooltipContent(props: {
         </span>
         {props.elapsed}
       </div>
-      {metadata.map(({ label, value }, index) => {
-        const Icon =
-          props.childThread?.branch && !(hasProjectRow && index === 0) ? GitBranchIcon : FolderIcon;
-        return (
-          <div key={label} className="flex min-w-0 items-center gap-2">
-            <Icon aria-hidden className="size-3 shrink-0" />
-            <span className="sr-only">{label}</span>
-            <MiddleTruncate value={value} className="flex" showTitle={false} />
-          </div>
-        );
-      })}
+      {props.workspaceDetails ??
+        metadata.map(({ label, value }, index) => {
+          const Icon =
+            props.childThread?.branch && !(hasProjectRow && index === 0)
+              ? GitBranchIcon
+              : FolderIcon;
+          return (
+            <div key={label} className="flex min-w-0 items-center gap-2">
+              <Icon aria-hidden className="size-3 shrink-0" />
+              <span className="sr-only">{label}</span>
+              <MiddleTruncate value={value} className="flex" showTitle={false} />
+            </div>
+          );
+        })}
       {preview ? (
         <div className="flex min-w-0 items-center gap-2">
           <TerminalIcon aria-hidden className="size-3 shrink-0" />
