@@ -112,6 +112,14 @@ export function hasUnreadAttentionResult(thread: AttentionThread): boolean {
   return hasCompletedResult(thread) && hasUnseenCompletion(thread);
 }
 
+export function hasUnreadSideChatResult(thread: AttentionThread): boolean {
+  return (
+    thread.lineage.sideChat === true &&
+    hasCompletedResult(thread) &&
+    (thread.lastVisitedAt == null || hasUnseenCompletion(thread))
+  );
+}
+
 export interface AttentionEntry extends AttentionTarget, ScopedThreadRef {
   readonly key: string;
   readonly title: string;

@@ -689,6 +689,7 @@ type SidebarThreadRowProps = {
   // "outline" is a row under a thread group.
   variant: "card" | "slim" | "folder" | "folder-multiline" | "outline";
   twoLinePill?: boolean;
+  hasUnreadSideChat?: boolean;
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
   /** The heading of this row's group is being dragged, and the row moves with it. */
@@ -1228,18 +1229,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     rowBackground,
     props.isActive &&
       "forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
-    props.twoLinePill &&
+    (props.twoLinePill || props.hasUnreadSideChat) &&
       threadPillOutline(
         urgentInPill
           ? "urgent"
-          : workingInPill
-            ? status === "waiting"
-              ? "waiting"
-              : "running"
-            : unreadInPill
-              ? "done"
-              : "default",
-        workingInPill,
+          : props.hasUnreadSideChat
+            ? "done"
+            : workingInPill
+              ? status === "waiting"
+                ? "waiting"
+                : "running"
+              : unreadInPill
+                ? "done"
+                : "default",
+        props.twoLinePill === true && workingInPill,
         props.groupAccent !== undefined,
       ),
     props.isActive || selected
@@ -2042,6 +2045,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               data-sidebar-row={props.navigationId ?? threadKey}
               data-sidebar-parent={props.navigationParent}
               aria-label={accessibility.label}
+              aria-description={props.hasUnreadSideChat ? gt`Unread side chat reply` : undefined}
               aria-current={accessibility.current}
               data-testid={
                 outline
@@ -2174,6 +2178,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             data-sidebar-row={props.navigationId ?? threadKey}
             data-sidebar-parent={props.navigationParent}
             aria-label={accessibility.label}
+            aria-description={props.hasUnreadSideChat ? gt`Unread side chat reply` : undefined}
             aria-current={accessibility.current}
             data-testid="sidebar-row-card"
             aria-busy={isRegeneratingTitle || undefined}

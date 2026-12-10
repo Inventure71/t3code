@@ -3,6 +3,7 @@ import {
   attentionNavigation,
   attentionNavigationForThread,
   hasUnreadAttentionResult,
+  hasUnreadSideChatResult,
   resolveAttentionTarget,
   resolveUrgentThreadRequest,
   type AttentionEntry,
@@ -1061,7 +1062,7 @@ function readRouteThreadKey(router: AnyRouter): string | null {
 export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
   const [customPreferences] = useCustomFrontendPreferences();
   const localVisits = useUiStateStore((state) =>
-    isCustomMacFrontend && customPreferences.smartGroupView ? state.threadLastVisitedAtById : null,
+    isCustomMacFrontend ? state.threadLastVisitedAtById : null,
   );
   const locationAttention = useLocation({ select: (location) => location.state.nowForYou });
   const gt = useGT();
@@ -1536,7 +1537,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return request ? [attentionEntry(thread, request, false)] : [];
       })
     : [];
-  const smartAttention = localVisits === null ? null : new Map<string, AttentionEntry>();
+  const parentsWithUnreadSideChats = new Set<string>();
+  if (localVisits !== null) {
+    for (const thread of threads) {
+      const parentId = thread.lineage.parentThreadId;
+      if (thread.lineage.sideChat !== true || parentId === null) continue;
+      const lastVisitedAt = resolveThreadLastVisitedAt(
+        thread.lastVisitedAt,
+        localVisits[threadShellKey(thread)],
+      );
+      if (hasUnreadSideChatResult({ ...thread, lastVisitedAt: lastVisitedAt ?? null })) {
+        parentsWithUnreadSideChats.add(
+          scopedThreadKey(scopeThreadRef(thread.environmentId, parentId)),
+        );
+      }
+    }
+  }
+  const smartAttention =
+    localVisits === null || !customPreferences.smartGroupView
+      ? null
+      : new Map<string, AttentionEntry>();
   if (smartAttention !== null && localVisits !== null) {
     for (const thread of attentionThreads) {
       if (!thread.group) continue;
@@ -4021,6 +4041,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           thread={thread}
                           variant={rowVariant}
                           twoLinePill={isCustomMacFrontend && customPreferences.twoLineThreadPills}
+                          hasUnreadSideChat={parentsWithUnreadSideChats.has(threadKey)}
                           lastInGroup={outline?.lastVisibleMember === thread}
                           followsGroupDrag={outline !== undefined && outline === draggedOutline}
                           dragInGroup={
