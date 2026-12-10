@@ -272,7 +272,8 @@ it("opens an idle child beside the thread, and in its place with the modifier", 
       showSideChats
     />,
   );
-  await screen.getByRole("button", { name: "Legacy", exact: true }).click();
+  await screen.getByRole("button", { name: "More thread actions" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Legacy", exact: true }).click();
   await screen.getByRole("button", { name: /Previous agents/ }).click();
   const child = screen.getByRole("button", { name: /Idle child/ });
   await expect.element(child).toBeEnabled();
@@ -463,14 +464,28 @@ it("keeps Active focused on live agents and shows workspace details on hover", a
   expect(approval.querySelector("[data-lineage-status] .sr-only")).toBeNull();
   expect(pill.querySelector("[data-sidebar-pill-provider] .size-2.rounded-full")).toBeNull();
   const row = title.element().closest<HTMLButtonElement>("[data-lineage-agent-row]")!;
-  expect(getComputedStyle(row).borderTopWidth).toBe("0px");
+  const activeOutline = getComputedStyle(row, "::before");
+  expect(activeOutline.borderTopWidth).toBe("1px");
+  const activeColor = activeOutline.borderTopColor;
+  const active = screen.getByRole("button", { name: "Active", exact: true });
+  const activeToggle = getComputedStyle(active.element());
+  expect(activeToggle.textDecorationLine).toBe("underline");
+  expect(activeToggle.backgroundColor).toBe("rgba(0, 0, 0, 0)");
+  await expect
+    .element(screen.getByRole("button", { name: "Legacy", exact: true }))
+    .not.toBeInTheDocument();
   await title.hover();
   await expect.element(page.getByText("Worktree · feature-agent", { exact: true })).toBeVisible();
   await expect.element(page.getByText("/worktrees/agent-checkout", { exact: true })).toBeVisible();
 
   await screen.getByRole("button", { name: "All", exact: true }).click();
-  await expect.element(screen.getByRole("button", { name: /Finished agent.*Done/ })).toBeVisible();
-  await screen.getByRole("button", { name: "Legacy", exact: true }).click();
+  const completed = screen.getByRole("button", { name: /Finished agent.*Done/ });
+  await expect.element(completed).toBeVisible();
+  const stoppedOutline = getComputedStyle(completed.element(), "::before");
+  expect(stoppedOutline.borderTopWidth).toBe("1px");
+  expect(stoppedOutline.borderTopColor).not.toBe(activeColor);
+  await screen.getByRole("button", { name: "More thread actions" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Legacy", exact: true }).click();
   await expect.element(screen.getByRole("button", { name: /Source Idle/ })).toBeVisible();
   await screen.getByRole("button", { name: /Previous agents/ }).click();
   const finished = screen.getByText("Finished agent", { exact: true });

@@ -22,6 +22,7 @@ import { useEnvironment, useEnvironmentMachines } from "~/state/environments";
 import { useProject } from "~/state/entities";
 import {
   SidebarThreadPill,
+  THREAD_PILL_OUTLINE,
   THREAD_PILL_PADDING,
   ThreadPillConnector,
 } from "../sidebar/SidebarThreadPill";
@@ -29,12 +30,23 @@ import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import {
+  isLineageRunning,
   type LineageHumanRequest,
   type LineagePillMode,
   type LineagePillNode,
 } from "./threadLineagePills.logic";
 
-export function LineagePillButton(props: ComponentProps<"button">) {
+export function LineagePillButton({
+  status,
+  request,
+  contextOnly,
+  ...props
+}: ComponentProps<"button"> & {
+  status: string | null;
+  request: LineageHumanRequest | null;
+  contextOnly?: boolean | undefined;
+}) {
+  const active = request !== null || isLineageRunning(status);
   return (
     <button
       {...props}
@@ -42,6 +54,11 @@ export function LineagePillButton(props: ComponentProps<"button">) {
       data-lineage-agent-row=""
       className={cn(
         "relative min-h-0 min-w-0 w-full cursor-pointer rounded-md text-start text-sidebar-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        !contextOnly && THREAD_PILL_OUTLINE,
+        !contextOnly &&
+          (active
+            ? "before:border before:border-info/75"
+            : "before:border before:border-muted-foreground/45"),
         props.className,
       )}
       style={{ padding: THREAD_PILL_PADDING }}
@@ -221,7 +238,7 @@ export function LineagePillProvider(
   return <ThreadRelationshipIcon {...props} status={null} showStatusDot={false} />;
 }
 
-const LINEAGE_VIEWS = ["active", "all", "legacy"] as const;
+const LINEAGE_VIEWS = ["active", "all"] as const;
 export type LineageView = LineagePillMode | "legacy";
 
 export function LineageViewControl({
@@ -237,20 +254,17 @@ export function LineageViewControl({
       variant="default"
       size="segmented-tight"
       aria-label={gt`Lineage view`}
-      value={[view]}
+      value={view === "legacy" ? [] : [view]}
       onValueChange={(values) => {
         const next = LINEAGE_VIEWS.find((candidate) => candidate === values[0]);
         if (next !== undefined) onChange(next);
       }}
     >
-      <ToggleGroupItem value="active">
+      <ToggleGroupItem value="active" variant="underline">
         <T>Active</T>
       </ToggleGroupItem>
-      <ToggleGroupItem value="all">
+      <ToggleGroupItem value="all" variant="underline">
         <T>All</T>
-      </ToggleGroupItem>
-      <ToggleGroupItem value="legacy">
-        <T>Legacy</T>
       </ToggleGroupItem>
     </ToggleGroup>
   );

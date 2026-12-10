@@ -116,7 +116,7 @@ import { useOwnerWindow } from "../../lib/ownerWindow";
 import { openSideThread, resolveThreadOpenRoute } from "../../lib/sideChatPane";
 import { useRightPanelStore } from "../../rightPanelStore";
 
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
@@ -395,6 +395,9 @@ function RemoteSubagentRow(props: {
           render={
             props.compact ? (
               <LineagePillButton
+                status={status}
+                contextOnly={props.contextOnly}
+                request={props.request ?? null}
                 {...(opener ? trigger(opener.open, { panel: opener.mode === "linked" }) : {})}
               />
             ) : (
@@ -1138,7 +1141,13 @@ export function ThreadRelationshipsPanel(props: {
           delay={200}
           render={
             pill ? (
-              <LineagePillButton className={workflowGroup ? "flex-1" : undefined} {...openProps} />
+              <LineagePillButton
+                status={rowStatus}
+                contextOnly={contextOnly}
+                request={request}
+                className={workflowGroup ? "flex-1" : undefined}
+                {...openProps}
+              />
             ) : (
               <ThreadDetailsControl
                 size="sm"
@@ -1336,6 +1345,9 @@ export function ThreadRelationshipsPanel(props: {
             delay={200}
             render={
               <LineagePillButton
+                status={agent.status}
+                contextOnly={contextOnly}
+                request={request}
                 onClick={() => useRightPanelStore.getState().open(ref, "subagents")}
               />
             }
@@ -1464,12 +1476,23 @@ export function ThreadRelationshipsPanel(props: {
                     </MenuTrigger>
                     <MenuPopup align="end" className="min-w-60 max-w-(--available-width)">
                       {desktopLineage && hasSubagents ? (
-                        <MenuItem
-                          onClick={() => useRightPanelStore.getState().open(ref, "subagents")}
-                        >
-                          <PanelRightIcon className="size-3.5" />
-                          {gt`Open subagents in panel`}
-                        </MenuItem>
+                        <>
+                          <MenuCheckboxItem
+                            checked={lineageView === "legacy"}
+                            onCheckedChange={(checked) =>
+                              setLineageView(checked ? "legacy" : "active")
+                            }
+                            closeOnClick
+                          >
+                            <T>Legacy</T>
+                          </MenuCheckboxItem>
+                          <MenuItem
+                            onClick={() => useRightPanelStore.getState().open(ref, "subagents")}
+                          >
+                            <PanelRightIcon className="size-3.5" />
+                            {gt`Open subagents in panel`}
+                          </MenuItem>
+                        </>
                       ) : null}
                       {canDetach ? (
                         <MenuItem onClick={() => void detach()}>
