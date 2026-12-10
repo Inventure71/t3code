@@ -23701,8 +23701,6 @@
   "de50015b1ed2d093": "Keine aktiven Agenten",
   "8dcf6f51fc72a27a": "Delegiert von",
   "1a7607803e04e69e": "Kontextübertragung",
-  "71012dae47a55aa3": "Übergeordneter Agent",
-  "b7baba85924d8b52": "Abgezweigt von",
-  "ae995bf13359c919": "Fork",
-  "604b829def8535e6": "Verwandte Threads"
+  "775fa071d218db74": "Übergeordnet",
+  "5c1f40cfdb016aa8": "Untergeordnet"
 }

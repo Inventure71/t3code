@@ -1177,10 +1177,8 @@ export function ThreadRelationshipsPanel(props: {
                 edge.kind === "transfer"
                   ? gt`Context transfer`
                   : isParent
-                    ? isSubagent
-                      ? gt`Parent agent`
-                      : gt`Forked from`
-                    : gt`Fork`
+                    ? gt({ context: "thread lineage relationship" })`Parent`
+                    : gt({ context: "thread lineage relationship" })`Child`
               }
               title={threadTitle}
             />
@@ -1502,9 +1500,6 @@ export function ThreadRelationshipsPanel(props: {
                   data-lineage-related=""
                   className={cn("pt-1.5", hasSubagents && "mt-1 border-t border-border/65")}
                 >
-                  <h4 className="px-1.5 text-2xs font-medium text-muted-foreground">
-                    <T>Related threads</T>
-                  </h4>
                   {delegatedFromRow}
                   <ThreadLineageGroup label={null} rows={related} expanded>
                     {(visibleRows) =>

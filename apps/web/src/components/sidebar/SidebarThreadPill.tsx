@@ -69,7 +69,7 @@ export function SidebarThreadPill(props: {
   trailing: ReactNode;
   environmentLabel: string | null;
   environmentMachine: EnvironmentMachineKind;
-  checkout?: { label: string; kind: "worktree" | "checkout" } | null;
+  checkout?: { label: string; name: string | null; kind: "worktree" | "checkout" } | null;
   pullRequest?: ReactNode;
   provider?: ReactNode;
   working?: ReactNode;
@@ -127,17 +127,14 @@ export function SidebarThreadPill(props: {
         data-sidebar-pill-details=""
         className="flex h-4 min-w-0 items-center gap-1.5 text-secondary-label text-xs"
       >
+        {device}
         {props.checkout ? (
-          <span
-            data-sidebar-pill-checkout=""
-            role="img"
-            aria-label={props.checkout.label}
-            className="flex shrink-0"
-          >
+          <span data-sidebar-pill-checkout="" className="flex min-w-0 items-center gap-1">
             <CheckoutIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
+            <span className="sr-only">{props.checkout.label}</span>
+            {props.checkout.name ? <span className="truncate">{props.checkout.name}</span> : null}
           </span>
         ) : null}
-        {device}
         {props.pullRequest ? (
           <span data-sidebar-pill-pr="" className="flex shrink-0 items-center">
             {props.pullRequest}

@@ -328,7 +328,7 @@ it("keeps Active focused on live agents and shows workspace details on hover", a
         title,
         status,
         branch: "feature-agent",
-        worktreePath: "/worktrees/feature-agent",
+        worktreePath: "/worktrees/agent-checkout",
         providerInstanceId: providerId,
         modelSelection: { ...projection.thread.modelSelection, instanceId: providerId },
         lineage: {
@@ -397,6 +397,13 @@ it("keeps Active focused on live agents and shows workspace details on hover", a
   ]);
   state.relatedShells = [
     { ...projection.thread, id: sourceId, title: "Source", branch: "main", status: "idle" },
+    {
+      ...projection.thread,
+      id: ThreadId.make("fork-child"),
+      title: "Fork child",
+      status: "idle",
+      lineage: { rootThreadId: sourceId, parentThreadId: threadId, relationshipToParent: "fork" },
+    },
     ...agents.map(({ shell }) => shell),
   ];
   await using screen = await render(
@@ -410,8 +417,12 @@ it("keeps Active focused on live agents and shows workspace details on hover", a
     </div>,
     { router: "/environment/fork" },
   );
-  const source = screen.getByRole("button", { name: /Forked from Source/ });
+  const source = screen.getByRole("button", { name: "Parent Source" });
   await expect.element(source).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Child Fork child" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("heading", { name: "Related threads" }))
+    .not.toBeInTheDocument();
   expect(source.element().querySelector("[data-sidebar-thread-pill]")).toBeNull();
   const title = screen.getByText("Worktree agent", { exact: true });
   await expect.element(title).toBeVisible();
@@ -441,15 +452,21 @@ it("keeps Active focused on live agents and shows workspace details on hover", a
       .querySelector("[data-sidebar-pill-details] [data-sidebar-pill-device]")
       ?.getAttribute("aria-label"),
   ).toBe("Linked machine");
-  expect(pill.querySelector("[data-sidebar-pill-checkout]")?.getAttribute("aria-label")).toBe(
-    "Worktree",
+  expect(pill.querySelector("[data-sidebar-pill-checkout]")?.textContent).toContain(
+    "agent-checkout",
   );
-  expect(pill.textContent).not.toContain("feature-agent");
+  expect(pill.textContent).not.toContain("/worktrees/");
+  expect(pill.querySelector("[data-lineage-status] .sr-only")?.textContent).toBe("Running");
+  const waiting = screen.getByRole("button", { name: /Ordinary question.*Waiting/ }).element();
+  expect(waiting.querySelector("[data-lineage-status] .sr-only")?.textContent).toBe("Waiting");
+  const approval = screen.getByRole("button", { name: /Approval card.*Needs approval/ }).element();
+  expect(approval.querySelector("[data-lineage-status] .sr-only")).toBeNull();
   expect(pill.querySelector("[data-sidebar-pill-provider] .size-2.rounded-full")).toBeNull();
   const row = title.element().closest<HTMLButtonElement>("[data-lineage-agent-row]")!;
   expect(getComputedStyle(row).borderTopWidth).toBe("0px");
   await title.hover();
   await expect.element(page.getByText("Worktree · feature-agent", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("/worktrees/agent-checkout", { exact: true })).toBeVisible();
 
   await screen.getByRole("button", { name: "All", exact: true }).click();
   await expect.element(screen.getByRole("button", { name: /Finished agent.*Done/ })).toBeVisible();

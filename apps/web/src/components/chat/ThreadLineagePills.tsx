@@ -1,4 +1,5 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { fileDisplayName } from "@t3tools/shared/path";
 import type { OrchestrationV2ThreadShell, EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import {
@@ -75,8 +76,12 @@ export function LineagePillContent({
   const machines = useEnvironmentMachines();
   const checkout = thread
     ? thread.worktreePath
-      ? { kind: "worktree" as const, label: gt({ context: "field label" })`Worktree` }
-      : { kind: "checkout" as const, label: gt`Project checkout` }
+      ? {
+          kind: "worktree" as const,
+          label: gt({ context: "field label" })`Worktree`,
+          name: fileDisplayName(thread.worktreePath),
+        }
+      : { kind: "checkout" as const, label: gt`Project checkout`, name: thread.branch }
     : null;
   if (contextOnly) {
     return <span className="block truncate text-xs text-muted-foreground">{title}</span>;
@@ -122,7 +127,7 @@ export function LineagePillContent({
             )}
           >
             <Icon aria-hidden className="shrink-0" />
-            <span>{label}</span>
+            <span className={request ? undefined : "sr-only"}>{label}</span>
             {running && !request ? elapsed : null}
           </span>
         ) : null
