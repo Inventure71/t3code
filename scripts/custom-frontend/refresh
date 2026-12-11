@@ -3,8 +3,8 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
-base=v0.1.16-nightly.20261210.6030
-base_commit=55b977f806d2c55731f7b7b85b34e3b2659b7580
+base=v0.1.16-nightly.20261211.6081
+base_commit=a24bb3dee8a3b8af863e6ad610e0fb999738b82f
 patch_head="$(git rev-parse --verify HEAD)"
 stock_app="${T3_STOCK_APP:-/Applications/T3 Code (Nightly).app}"
 export PATH="$root/.t3/tooling/node_modules/.bin:$PATH"
