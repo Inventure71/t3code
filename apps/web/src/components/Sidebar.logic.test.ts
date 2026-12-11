@@ -4,6 +4,7 @@ import {
   isThreadWorking as isSidebarThreadWorking,
   sortInboxThreadsByReturn,
 } from "@t3tools/client-runtime/state/thread-inbox";
+import { partitionThreadList } from "@t3tools/client-runtime/state/thread-list";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 import { AsyncResult } from "effect/reactivity";
@@ -602,6 +603,45 @@ describe("Working shelf (beta)", () => {
     });
 
     describe("thread groups", () => {
+      it("keeps the Active group in order while its members work and return", () => {
+        const group = { id: "G", name: "Group G" };
+        const shell = (id: string, activeOrderKey: string, grouped = false) => ({
+          ...presentThreadShell(localEnvironmentId, makeThreadFixture().source),
+          id: ThreadId.make(id),
+          activeOrderKey,
+          activeOrderAt: "2026-03-09T12:00:00.000Z",
+          group: grouped ? group : null,
+        });
+        const first = shell("one", "b");
+        const a = shell("group-a", "d", true);
+        const b = shell("group-b", "f", true);
+        const last = shell("last", "h");
+        const partition = (
+          working: readonly string[],
+          threads = [first, a, b, last],
+          keepWorkingGroupPlace = true,
+        ) =>
+          partitionThreadList({
+            threads,
+            now: "2026-03-09T12:00:00.000Z",
+            workingShelfEnabled: true,
+            keepWorkingGroupPlace,
+            isWorking: (thread) => working.includes(thread.id),
+          });
+        for (const working of [[a.id], [a.id, b.id], []]) {
+          const result = partition(working);
+          expect(result.activeThreads).toEqual([first, a, b, last]);
+          expect(result.workingThreads.map((thread) => thread.id).sort()).toEqual(working);
+          expect(result.activeWorking.size).toBe(working.length);
+          expect(new Set(result.searchableThreads).size).toBe(result.searchableThreads.length);
+        }
+        const pinned = { ...a, pinnedAt: "2026-03-09T11:00:00.000Z" };
+        expect(partition([b.id], [first, pinned, b, last]).pinnedThreads).toEqual([pinned, b]);
+        const needsApproval = { ...a, hasPendingApprovals: true };
+        expect(partition([b.id], [first, needsApproval, b, last]).workingThreads).toEqual([]);
+        expect(partition([a.id], undefined, false).workingThreads).toEqual([a, b]);
+      });
+
       const member = (key: string, group: string, hidden = false): SidebarListItem => ({
         kind: "thread",
         key,
@@ -851,6 +891,17 @@ describe("Working shelf (beta)", () => {
         });
         // A drop on its own row moves nothing, so it pins nothing.
         expect(drop("u2", "u2")).toEqual({ order: "p1 g1 g2 u1 u2 g1b", wrote: [] });
+      });
+
+      it("uses a working member's canonical key as a group move bound", () => {
+        const listed = grouped.map((item): SidebarListItem =>
+          item.kind === "thread" && item.key === "h1" ? { ...item, detached: true } : item,
+        );
+        listed.splice(-2, 0, marker("working-header"), row("h1", "working"));
+        expect(resolveSidebarDropTarget(listed, "heading:G", "heading:H")).toMatchObject({
+          activeOrder: ["a", "b", "h1", "g1", "g2", "c"],
+          bounds: { before: "h1", after: "c" },
+        });
       });
 
       // regression: the list holds a hidden placeholder before the first Active row. A drop on it

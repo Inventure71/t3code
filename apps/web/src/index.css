@@ -299,6 +299,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-message-action-hover: var(--message-action-hover);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--contrast-sidebar-foreground);
+  --color-thread-group: var(--thread-group, var(--contrast-sidebar-foreground));
   --color-sidebar-muted-foreground: var(--contrast-sidebar-muted-foreground);
   --color-sidebar-control-surface: var(--sidebar-control-surface);
   --color-sidebar-row-hover: var(--contrast-sidebar-row-hover);
@@ -2867,4 +2868,79 @@ code {
 
 .messages-timeline-scroll:focus-visible {
   outline: none;
+}
+
+.gloss-color-swatch {
+  border-color: var(--formatter-tint, var(--border));
+  background-color: var(--formatter-tint, transparent);
+}
+
+.gloss-color-swatch[data-gloss-swatch-highlight] {
+  background-color: color-mix(in srgb, var(--formatter-tint, transparent) 25%, transparent);
+}
+
+.chat-markdown [data-gloss-color] {
+  color: var(--formatter-tint, inherit);
+}
+
+.chat-markdown [data-gloss-emphasis] {
+  font-weight: 600;
+}
+
+.chat-markdown [data-gloss-italic] {
+  font-style: italic;
+}
+
+.chat-markdown [data-gloss-strike] {
+  text-decoration: line-through;
+}
+
+.chat-markdown [data-gloss-soft] {
+  color: color-mix(in srgb, var(--formatter-tint, currentColor) 55%, var(--muted-foreground));
+}
+
+.chat-markdown [data-gloss-highlight] {
+  color: inherit;
+  border-radius: 0.18em;
+  background-color: color-mix(in srgb, var(--formatter-tint, var(--foreground)) 18%, transparent);
+}
+
+[data-gloss-color="blue"] {
+  --formatter-tint: var(--info-foreground);
+}
+[data-gloss-color="green"] {
+  --formatter-tint: var(--success-foreground);
+}
+[data-gloss-color="red"] {
+  --formatter-tint: var(--error-foreground);
+}
+[data-gloss-color="yellow"] {
+  --formatter-tint: var(--color-yellow-700);
+  @variant dark {
+    --formatter-tint: var(--color-yellow-300);
+  }
+}
+[data-gloss-color="pink"] {
+  --formatter-tint: var(--color-pink-700);
+  @variant dark {
+    --formatter-tint: var(--color-pink-300);
+  }
+}
+[data-gloss-color="purple"] {
+  --formatter-tint: var(--color-violet-700);
+  @variant dark {
+    --formatter-tint: var(--color-violet-300);
+  }
+}
+[data-gloss-color="teal"] {
+  --formatter-tint: var(--color-teal-700);
+  @variant dark {
+    --formatter-tint: var(--color-teal-300);
+  }
+}
+[data-gloss-color="orange"] {
+  --formatter-tint: var(--color-orange-700);
+  @variant dark {
+    --formatter-tint: var(--color-orange-300);
+  }
 }

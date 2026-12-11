@@ -255,10 +255,12 @@ import {
   nodeToPlainText,
 } from "./chat/MarkdownCodeBlock.logic";
 import { reportMarkdownActionFailure } from "./chat/markdownActionFailure";
+import { useFormatterPresentation } from "../markdown/formatterPresentation";
 
 const isAssetNotFoundError = Schema.is(AssetWorkspaceAssetNotFoundError);
 
 interface ChatMarkdownProps {
+  formatterPresentation?: boolean;
   renderInsights?: boolean;
   previewMarkdownFences?: boolean;
   /** Compact markdown transforms remove blocks before rendering inside a label. */
@@ -2219,11 +2221,17 @@ function hastClassName(node: HastElement): string | undefined {
 
 // Paragraphs and list items turn skill and model mentions in their text into chips, except in
 // code and links, as SkillInlineText does.
+function markdownTextHasChip(value: string, skills: ReadonlyArray<ServerProviderSkill>): boolean {
+  return (
+    (skills.length > 0 && !matchInlineSkills(value, skills).next().done) ||
+    collectComposerModelMentions(value).length > 0
+  );
+}
+
 function hastTextHasChip(node: HastElement, skills: ReadonlyArray<ServerProviderSkill>): boolean {
   return node.children.some((child) =>
     child.type === "text"
-      ? (skills.length > 0 && !matchInlineSkills(child.value, skills).next().done) ||
-        collectComposerModelMentions(child.value).length > 0
+      ? markdownTextHasChip(child.value, skills)
       : child.type === "element" &&
         child.tagName !== "code" &&
         child.tagName !== "a" &&
@@ -2322,11 +2330,13 @@ const MarkdownSource = memo(function MarkdownSource({
   text,
   markdown,
   cache,
+  formatterPresentation,
 }: {
   text: string;
   markdown: WordsHastOptions;
   /** The text will not change again; streamed text would only fill the cache with prefixes. */
   cache: boolean;
+  formatterPresentation: boolean;
 }) {
   const render = markdownRenderer(markdown);
   const entry = render.parse(text);
@@ -2335,10 +2345,16 @@ const MarkdownSource = memo(function MarkdownSource({
     if (cache) render.remember(text, entry);
   }, [render, text, entry, cache]);
   const islandState = use(ChatMarkdownRendererContext);
+  const tree = useFormatterPresentation(
+    text,
+    entry.tree,
+    formatterPresentation,
+    (value) => !markdownTextHasChip(value, islandState?.skills ?? []),
+  );
   return (
     <ChatMarkdownTextContext value={text}>
       {islandState
-        ? renderHastWithIslands(entry.tree, markdownIslandOptions(islandState))
+        ? renderHastWithIslands(tree, markdownIslandOptions(islandState))
         : render.element(entry)}
     </ChatMarkdownTextContext>
   );
@@ -2352,6 +2368,7 @@ function ChatMarkdown({
   parseRawHtml = true,
   extensions = NO_EXTENSIONS,
   renderInsights = false,
+  formatterPresentation = false,
   ...props
 }: ChatMarkdownProps) {
   const { isStreaming, streamingId } = props;
@@ -2404,6 +2421,7 @@ function ChatMarkdown({
             key={index}
             text={source}
             markdown={markdown}
+            formatterPresentation={formatterPresentation && !isStreaming}
             // Every block before the last is finished, so its parse can be reused.
             cache={!props.isStreaming || index < blocks.length - 1}
           />

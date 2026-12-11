@@ -4,6 +4,7 @@
 import {
   AuthStandardClientScopes,
   EnvironmentId,
+  EventId,
   ExecutionEnvironmentDescriptor,
   MessageId,
   OrchestrationV2DispatchCommandError,
@@ -255,6 +256,7 @@ export interface FakeThread {
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
+  readonly shell?: Partial<OrchestrationV2ThreadShell>;
 }
 
 /** A thread of `turns` user prompts, each answered in markdown with a list and inline code. */
@@ -331,6 +333,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     lastVisitedAt: AT,
     deletedAt: null,
     ...(thread.woke ? { snoozedAt: AT, snoozedUntil: WOKE_AT } : {}),
+    ...thread.shell,
   };
 }
 
@@ -689,6 +692,25 @@ export function dispatchedCommands(): ReadonlyArray<OrchestrationV2Command> {
   return dispatched;
 }
 
+/** Publishes a live shell patch without reconnecting the fixture environment. */
+export async function updateFakeThreadShell(threadId: ThreadId, shell: FakeThread["shell"]) {
+  const thread = threads.find((candidate) => candidate.id === threadId);
+  if (!thread || !shellSubscriber) throw new Error(`No live shell for ${threadId}`);
+  const updated = { ...thread, shell: { ...thread.shell, ...shell } };
+  threads = threads.map((candidate) => (candidate === thread ? updated : candidate));
+  sequence += 1;
+  await Effect.runPromise(
+    Queue.offer(shellSubscriber, {
+      kind: "thread.updated",
+      sequence,
+      location: "active",
+      thread: shellOf(updated),
+    }),
+  );
+}
+
+type ThreadEvent = Extract<OrchestrationV2ThreadStreamItem, { readonly kind: "event" }>["event"];
+
 /** Answers one RPC method with `handler` until disposed. */
 export function answerRpc(method: string, handler: (input: never) => unknown): Disposable {
   const previous = handlers[method];
@@ -699,4 +721,21 @@ export function answerRpc(method: string, handler: (input: never) => unknown): D
       else delete handlers[method];
     },
   };
+}
+
+/** Delivers one domain event, such as a run or turn-item update, to the thread's subscription. */
+export async function emitThreadEvent(
+  threadId: ThreadId,
+  event: Pick<ThreadEvent, "type" | "payload">,
+): Promise<void> {
+  const queue = threadSubscribers.get(threadId);
+  if (!queue) throw new Error(`No live subscription for ${threadId}`);
+  sequence += 1;
+  await Effect.runPromise(
+    Queue.offer(queue, {
+      kind: "event",
+      sequence,
+      event: { ...event, id: EventId.make(`event-${sequence}`), threadId, occurredAt: AT },
+    } as OrchestrationV2ThreadStreamItem),
+  );
 }

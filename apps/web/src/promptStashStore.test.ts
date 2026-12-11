@@ -6,6 +6,9 @@ import { createMemoryStorage } from "./lib/storage";
 import {
   PROMPT_STASH_STORAGE_KEY,
   MAX_STASH_ENTRY_ATTACHMENT_CHARS,
+  entriesForProject,
+  entriesForStashScope,
+  mergeLegacyStashes,
   partitionStashAttachments,
   usePromptStashStore,
   writePromptStashStorageForTest,
@@ -90,6 +93,95 @@ describe("promptStashStore", () => {
     expect(usePromptStashStore.getState().entries.map((entry) => entry.id)).toEqual([
       "memory-only",
     ]);
+  });
+
+  it("keeps saved projects separate while preserving stashes without project metadata", () => {
+    writePromptStashStorageForTest(
+      JSON.stringify({
+        version: 2,
+        state: {
+          entries: [
+            { ...makeEntry({ id: "local-project" }), projectKey: "local:project" },
+            { ...makeEntry({ id: "remote-project" }), projectKey: "remote:project" },
+            { ...makeEntry({ id: "without-project" }), projectKey: null },
+            makeEntry({ id: "legacy" }),
+          ],
+        },
+      }),
+    );
+    const { entries } = usePromptStashStore.getState();
+    expect(entriesForProject(entries, "local:project").map(({ id }) => id)).toEqual([
+      "local-project",
+      "legacy",
+    ]);
+    expect(entriesForProject(entries, "remote:project").map(({ id }) => id)).toEqual([
+      "remote-project",
+      "legacy",
+    ]);
+    expect(entriesForProject(entries, null).map(({ id }) => id)).toEqual([
+      "without-project",
+      "legacy",
+    ]);
+  });
+
+  it("scopes by cross-environment group identity and retains historical images in All stashes", () => {
+    const savedOnMac = {
+      ...makeEntry({ id: "mac", attachmentChars: 20 }),
+      projectKey: "mac:code",
+      groupId: "release",
+    };
+    const savedOnPc = { ...makeEntry({ id: "pc" }), projectKey: "pc:other", groupId: "release" };
+    const unrelated = { ...makeEntry({ id: "other" }), groupId: "another-release" };
+    const withoutProject = { ...makeEntry({ id: "no-project" }), projectKey: null };
+    const entries = [savedOnMac, savedOnPc, unrelated, withoutProject];
+    writePromptStashStorageForTest(JSON.stringify({ version: 2, state: { entries } }));
+    const saved = usePromptStashStore.getState().entries;
+    expect(entriesForStashScope(saved, "group", "pc:other", "release")).toEqual([
+      savedOnMac,
+      savedOnPc,
+    ]);
+    expect(entriesForStashScope(saved, "group", "mac:code", undefined)).toEqual([
+      savedOnMac,
+      unrelated,
+    ]);
+    expect(entriesForStashScope(saved, "group", null, undefined)).toEqual([
+      withoutProject,
+      unrelated,
+    ]);
+    expect(entriesForStashScope(saved, "all", null, undefined)).toEqual(entries);
+  });
+
+  it("merges provider-scoped legacy entries with their images and deduplicates stable IDs", () => {
+    const historical = makeEntry({ id: "v1", attachmentChars: 20 });
+    const current = { ...makeEntry({ id: "stable" }), projectKey: "local:project" };
+    expect(
+      mergeLegacyStashes([current], {
+        state: {
+          queuesByScopeKey: { "provider:codex": [historical, makeEntry({ id: "stable" })] },
+        },
+      }),
+    ).toEqual([current, historical]);
+  });
+
+  it("loads legacy stashes when the current storage key does not exist yet", async () => {
+    const sharedStorage = createMemoryStorage();
+    const historical = makeEntry({ id: "legacy", attachmentChars: 20 });
+    sharedStorage.setItem(
+      "t3code:prompt-stash:v1",
+      JSON.stringify({ state: { queuesByScopeKey: { "provider:codex": [historical] } } }),
+    );
+    vi.stubGlobal("localStorage", sharedStorage);
+    vi.resetModules();
+    try {
+      const { usePromptStashStore: store } = await import("./promptStashStore");
+      expect(store.getState().entries).toEqual([historical]);
+      store.getState().stashEntry(makeEntry({ id: "current" }));
+      expect(store.getState().entries).toEqual([makeEntry({ id: "current" }), historical]);
+      expect(sharedStorage.getItem("t3code:prompt-stash:v1")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
   });
 
   it("takeEntry returns images and drop metadata finalized after a menu snapshot", () => {

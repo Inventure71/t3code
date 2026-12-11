@@ -58,6 +58,7 @@ import {
   type Project,
   resolveEnvironmentMachineKind,
   type ScopedProjectRef,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
@@ -130,7 +131,9 @@ import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesys
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
+import { readThreadShell } from "../state/entities";
 import { threadEnvironment } from "../state/threads";
+import { rememberGroupVisit } from "./sidebar/groupSmartPreferences";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -1024,6 +1027,16 @@ function OpenCommandPaletteDialog(props: {
     [browseNavigation],
   );
 
+  const openThreadFromPalette = async (ref: ScopedThreadRef) => {
+    const target = {
+      to: "/$environmentId/$threadId" as const,
+      params: buildThreadRouteParams(ref),
+    };
+    await navigate(target);
+    if (router.state.location.pathname === router.buildLocation(target).pathname)
+      rememberGroupVisit(readThreadShell(ref));
+  };
+
   const openProjectFromSearch = async (project: (typeof projects)[number]) => {
     const group = projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
     const groupedProjectKeys = group
@@ -1052,10 +1065,7 @@ function OpenCommandPaletteDialog(props: {
           clientSettings.sidebarThreadSortOrder,
         );
     if (latestThread) {
-      await navigate({
-        to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(scopeThreadRef(latestThread.environmentId, latestThread.id)),
-      });
+      await openThreadFromPalette(scopeThreadRef(latestThread.environmentId, latestThread.id));
       return;
     }
 
@@ -1159,6 +1169,7 @@ function OpenCommandPaletteDialog(props: {
   } = useCommandPaletteThreadItems({
     activeThread: activeThread ?? null,
     threadSearchQuery,
+    openThread: openThreadFromPalette,
     hasInteractedWithResults:
       threadSearchQuery.length > 0 && interactedSearchQuery === threadSearchQuery,
   });
@@ -2191,12 +2202,8 @@ function OpenCommandPaletteDialog(props: {
                 ),
                 query: linkedThreadSearch.query,
                 icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
-                runThread: async (thread) => {
-                  await navigate({
-                    to: "/$environmentId/$threadId",
-                    params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
-                  });
-                },
+                runThread: (thread) =>
+                  openThreadFromPalette(scopeThreadRef(thread.environmentId, thread.id)),
               },
               messages,
             )
@@ -2374,12 +2381,7 @@ function OpenCommandPaletteDialog(props: {
         clientSettings.sidebarThreadSortOrder,
       );
       if (latestThread && latestThread.settledOverride !== "settled") {
-        await navigate({
-          to: "/$environmentId/$threadId",
-          params: buildThreadRouteParams(
-            scopeThreadRef(latestThread.environmentId, latestThread.id),
-          ),
-        });
+        await openThreadFromPalette(scopeThreadRef(latestThread.environmentId, latestThread.id));
       } else {
         const navigationResult = await settlePromise(() =>
           openProjectNewThread(scopeProjectRef(existing.environmentId, existing.id)),

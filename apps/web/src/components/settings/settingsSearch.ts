@@ -16,6 +16,7 @@ import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import type { MessageResolver } from "../../i18n/messages";
 import { commandLabel } from "./KeybindingsSettings.logic";
 import type { ResolvedSettingsScope } from "./settingsScope";
+import { isCustomMacFrontend } from "../../customMacFrontend";
 
 export type SettingsPath =
   | "/settings/projects"
@@ -23,6 +24,7 @@ export type SettingsPath =
   | "/settings/diagnostics"
   | "/settings/voice"
   | "/settings/appearance"
+  | "/settings/custom"
   | "/settings/chat"
   | "/settings/diffs"
   | "/settings/keybindings"
@@ -60,6 +62,7 @@ export interface SettingsSearchItem {
   readonly scope?: SettingsSearchScope;
   readonly desktopOnly?: boolean;
   readonly macOnly?: boolean;
+  readonly customMacFrontendOnly?: boolean;
   readonly windowsOnly?: boolean;
   readonly releaseChannelOnly?: boolean;
   readonly secretProvidersOnly?: boolean;
@@ -105,6 +108,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/projects": msg("Projects"),
   "/settings/general": msg("General"),
   "/settings/appearance": msg("Appearance"),
+  "/settings/custom": msg("Custom"),
   "/settings/chat": msg("Chat"),
   "/settings/diffs": msg("Diffs & pull requests"),
   "/settings/keybindings": msg("Keybindings"),
@@ -148,6 +152,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     paths: [
       "/settings/general",
       "/settings/appearance",
+      "/settings/custom",
       "/settings/chat",
       "/settings/diffs",
       "/settings/keybindings",
@@ -197,7 +202,9 @@ export function settingsNavGroups(
 const navGroupsWithout = (hidden: ReadonlySet<string>) =>
   ALL_SETTINGS_NAV_GROUPS.map((group) => ({
     ...group,
-    paths: group.paths.filter((path) => !hidden.has(path)),
+    paths: group.paths.filter(
+      (path) => !hidden.has(path) && (path !== "/settings/custom" || isCustomMacFrontend),
+    ),
   }));
 
 /** Built once per combination, so the sidebar gets a stable list. */
@@ -383,6 +390,148 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/appearance",
     searchTerms: [msg("appearance colors palette custom import")],
     targetId: "appearance",
+  },
+  {
+    id: "custom-sidebar-urgent",
+    title: msg("Show Urgent section"),
+    to: "/settings/custom",
+    searchTerms: [msg("sidebar questions secure input requests")],
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "custom-sidebar-working-inside",
+    title: msg("Keep running threads inside their groups"),
+    to: "/settings/custom",
+    searchTerms: [msg("sidebar idle working grouped threads shelf")],
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "custom-sidebar-home",
+    title: msg("Keep working groups in place"),
+    to: "/settings/custom",
+    searchTerms: [msg("sidebar active home group placement")],
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "custom-sidebar-working",
+    title: msg("Show groups in Working"),
+    to: "/settings/custom",
+    searchTerms: [msg("sidebar working running group headers")],
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "custom-sidebar-two-line-pills",
+    title: msg("Two-line thread pills"),
+    to: "/settings/custom",
+    searchTerms: [msg("sidebar thread row layout device provider icon pull request status")],
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "custom-sidebar-group-icons",
+    title: msg("Show thread group icons"),
+    to: "/settings/custom",
+    searchTerms: [msg("sidebar grouping pill header icon hide")],
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "custom-sidebar-count",
+    title: msg("Running counts on groups"),
+    to: "/settings/custom",
+    searchTerms: [msg("sidebar running group badge")],
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "custom-sidebar-smart",
+    title: msg("Smart view"),
+    to: "/settings/custom",
+    searchTerms: [msg("sidebar thread groups attention unread to see expanded collapsed")],
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "custom-sidebar-last-visited",
+    title: msg("Keep last visited thread in Smart view"),
+    to: "/settings/custom",
+    searchTerms: [msg("sidebar groups last opened collapsed attention")],
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "custom-sidebar-stash",
+    title: msg("Prompt stash scope"),
+    to: "/settings/custom",
+    searchTerms: [msg("composer saved drafts all projects thread group")],
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "gloss-warm-replies",
+    title: msg("Warm recent replies"),
+    to: "/settings/custom",
+    searchTerms: [msg("gloss idle backfill prefetch formatting")],
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "custom-formatter",
+    title: msg("Gloss"),
+    to: "/settings/custom",
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "gloss-style",
+    title: msg("Gloss style"),
+    to: "/settings/custom",
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "gloss-colors",
+    title: msg("Label colors"),
+    to: "/settings/custom",
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "gloss-advanced",
+    title: msg("Confidence and emphasis"),
+    to: "/settings/custom",
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "ripple-live-scene",
+    title: msg("Scene"),
+    searchTerms: [msg("Ripple")],
+    to: "/settings/custom",
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "ripple-live-auto",
+    title: msg("Auto-switch scenes"),
+    searchTerms: [msg("Ripple")],
+    to: "/settings/custom",
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "ripple-live-bubbles",
+    title: msg("Reflect off messages and previews"),
+    searchTerms: [msg("React to message bubbles")],
+    to: "/settings/custom",
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "ripple-live-typing",
+    title: msg("Typing ripples"),
+    to: "/settings/custom",
+    searchTerms: [msg("Ripple")],
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "ripple-live-reactive",
+    title: msg("Pointer ripples"),
+    searchTerms: [msg("Ripple")],
+    to: "/settings/custom",
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "ripple-switch-times",
+    title: msg("Scene switch times"),
+    to: "/settings/custom",
+    customMacFrontendOnly: true,
   },
   {
     // Prefixed because the slider control already owns the `appearance-contrast` id.
@@ -1706,6 +1855,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/general": null,
   "/settings/voice": null,
   "/settings/appearance": null,
+  "/settings/custom": null,
   "/settings/chat": null,
   "/settings/diffs": null,
   "/settings/snap-shot": null,
@@ -1742,6 +1892,7 @@ const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
 // Section anchors that moved but are not search results themselves.
 const MOVED_SECTION_ANCHORS: ReadonlyMap<string, SettingsPath> = new Map([
   ["authorized-clients", "/settings/access"],
+  ["custom-mac-appearance", "/settings/custom"],
   ["text-generation", "/settings/threads"],
   ["about", "/settings/about"],
 ]);
@@ -1878,6 +2029,7 @@ export function settingsForThisPlatform(
       (isElectron || item.desktopOnly !== true) &&
       (!item.releaseChannelOnly || isElectron || HOSTED_APP_CHANNEL !== null) &&
       (!item.macOnly || isMacPlatform(platform)) &&
+      (!item.customMacFrontendOnly || isCustomMacFrontend) &&
       (!item.windowsOnly || isWindowsPlatform(platform)),
   );
 }

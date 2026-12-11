@@ -1,0 +1,53 @@
+@layer components {
+  :where([data-slot="sidebar-wrapper"]:has(> [data-ripple-live-background])) {
+    :where([data-app-sidebar], [data-chat-column]) {
+      user-select: none;
+
+      :where(input, textarea, [contenteditable="true"]) {
+        user-select: text;
+      }
+    }
+
+    :where([data-chat-column])
+      :where([data-user-message-bubble], [data-thread-find-text], .chat-markdown) {
+      user-select: text;
+    }
+  }
+}
+
+[data-slot="sidebar-wrapper"]:has(> [data-ripple-live-background]) {
+  position: relative;
+  isolation: isolate;
+}
+
+[data-slot="sidebar-wrapper"]:has(> [data-ripple-live-background])::before {
+  content: none;
+}
+
+[data-ripple-live-background] {
+  --ripple-wash: #ede8dd;
+  --ripple-opacity: 0.114;
+  background: var(--ripple-wash);
+
+  @variant dark {
+    --ripple-wash: #100f20;
+    --ripple-opacity: 0.42;
+  }
+
+  &:not(:has(> [data-painted])) {
+    background: linear-gradient(
+      151deg,
+      var(--ripple-wash) 24%,
+      color-mix(in srgb, var(--ripple-wash), var(--primary) 8%) 50%,
+      var(--ripple-wash) 76%
+    );
+  }
+
+  & > canvas {
+    opacity: var(--ripple-opacity);
+
+    &:not([data-painted]) {
+      visibility: hidden;
+    }
+  }
+}

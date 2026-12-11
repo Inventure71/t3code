@@ -32,6 +32,7 @@ import { Atom, AsyncResult, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import "~/index.css";
+import "../rippleLiveBackground.css";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "../../state/threads";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
@@ -276,6 +277,62 @@ function setup({ scheduledTasks = [] as ReadonlyArray<{ id: string; title: strin
   environmentQuery.error = "Pull request not found";
   environmentQuery.data = { tasks: scheduledTasks };
 }
+
+it("lets Ripple background drags pass the messages without selecting text", async () => {
+  await using screen = await renderElement(
+    <div data-slot="sidebar-wrapper">
+      <div data-ripple-live-background="" aria-hidden />
+      <div data-chat-column>
+        <MessagesTimeline
+          {...baseProps()}
+          timelineEntries={[
+            message("First message can be copied", {}, "first"),
+            message("Second message can be copied", {}, "second"),
+            message("Third message can be copied", {}, "third"),
+          ]}
+        />
+      </div>
+    </div>,
+  );
+  const firstText = screen.getByText("First message can be copied", { exact: true });
+  const thirdText = screen.getByText("Third message can be copied", { exact: true });
+  await expect.element(firstText).toBeVisible();
+  await expect.element(thirdText).toBeVisible();
+  thirdText.element().scrollIntoView({ block: "nearest", inline: "nearest" });
+  const first = firstText.element().getBoundingClientRect();
+  const third = thirdText.element().getBoundingClientRect();
+  const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
+  const drag = async (x1: number, y1: number, x2: number, y2: number) => {
+    window.getSelection()?.removeAllRanges();
+    const mouse = (type: "mousePressed" | "mouseMoved" | "mouseReleased", x: number, y: number) =>
+      cdp().send("Input.dispatchMouseEvent", {
+        type,
+        x: frame.left + x,
+        y: frame.top + y,
+        button: "left",
+        buttons: type === "mouseReleased" ? 0 : 1,
+        clickCount: 1,
+      });
+    await cdp().send("Input.dispatchMouseEvent", {
+      type: "mouseMoved",
+      x: x1 + frame.left,
+      y: y1 + frame.top,
+    });
+    await mouse("mousePressed", x1, y1);
+    await mouse("mouseMoved", (x1 + x2) / 2, (y1 + y2) / 2);
+    await mouse("mouseMoved", x2, y2);
+    await mouse("mouseReleased", x2, y2);
+    return window.getSelection()?.toString();
+  };
+  const gutterX = screen.container.getBoundingClientRect().left + 24;
+  const firstY = first.top + first.height / 2;
+  const thirdY = third.top + third.height / 2;
+  expect(await drag(gutterX, firstY, gutterX, thirdY)).toBe("");
+  expect(await drag(gutterX, firstY, third.left + 40, thirdY)).toBe("");
+  expect(await drag(first.left + 1, firstY, first.right - 1, firstY)).toBe(
+    "First message can be copied",
+  );
+});
 
 const TASK_ID = ScheduledTaskId.make("task-1");
 const AUTOMATION_PROMPT = "Triage the inbox\n\nLabel every new issue and close duplicates.";

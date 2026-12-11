@@ -1,0 +1,157 @@
+#!/bin/bash
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$root"
+base=v0.1.16-nightly.20261210.6030
+base_commit=55b977f806d2c55731f7b7b85b34e3b2659b7580
+patch_head="$(git rev-parse --verify HEAD)"
+stock_app="${T3_STOCK_APP:-/Applications/T3 Code (Nightly).app}"
+export PATH="$root/.t3/tooling/node_modules/.bin:$PATH"
+unset VITE_HTTP_URL VITE_WS_URL
+
+dry_run=false
+stage_only=false
+if [ "$#" -eq 1 ] && [ "$1" = "--dry-run" ]; then
+  dry_run=true
+elif [ "$#" -eq 1 ] && [ "$1" = "--stage-only" ]; then
+  stage_only=true
+elif [ "$#" -ne 0 ]; then
+  printf 'Usage: %s [--dry-run|--stage-only]\n' "$0" >&2
+  exit 2
+fi
+
+version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$stock_app/Contents/Info.plist")"
+tag="v$version"
+if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]+\.[0-9]+$ ]]; then
+  printf 'Expected an installed stock Nightly version, got %s.\n' "$version" >&2
+  exit 1
+fi
+git merge-base --is-ancestor "$base_commit" "$patch_head"
+if [ "$(git rev-list --count --merges "$base_commit..$patch_head")" -ne 0 ]; then
+  printf 'The custom commits must form a linear series above %s.\n' "$base" >&2
+  exit 1
+fi
+
+if [ "$tag" = "$base" ]; then
+  upstream_commit="$base_commit"
+  replayed="$patch_head"
+else
+  tag_ref="refs/tags/$tag"
+  tag_object="$(git ls-remote --exit-code upstream "$tag_ref" | awk -v ref="$tag_ref" '$2 == ref { print $1 }')"
+  test -n "$tag_object"
+  if ! git cat-file -e "$tag_object^{commit}" 2>/dev/null; then
+    git fetch --no-tags --no-write-fetch-head upstream "$tag_object"
+  fi
+  upstream_commit="$(git rev-parse "$tag_object^{commit}")"
+  replayed="$upstream_commit"
+  while IFS= read -r patch; do
+    [ -n "$patch" ] || continue
+    if ! tree="$(git merge-tree --write-tree --merge-base="$patch^" "$replayed" "$patch")"; then
+      printf 'Replay conflict in %s on %s.\n%s\n' "$patch" "$tag" "$tree" >&2
+      exit 1
+    fi
+    replayed="$(
+      git show -s --format=%B "$patch" |
+        GIT_AUTHOR_NAME="$(git show -s --format=%an "$patch")" \
+        GIT_AUTHOR_EMAIL="$(git show -s --format=%ae "$patch")" \
+        GIT_AUTHOR_DATE="$(git show -s --format=%aI "$patch")" \
+        GIT_COMMITTER_DATE="$(git show -s --format=%cI "$patch")" \
+        git commit-tree "$tree" -p "$replayed"
+    )"
+  done < <(git rev-list --reverse "$base_commit..$patch_head")
+fi
+
+git diff --check "$upstream_commit" "$replayed"
+git diff --quiet "$upstream_commit" "$replayed" -- apps/desktop apps/server packages/contracts
+printf 'Installed Nightly %s (%s), custom frontend %s\n' "$tag" "$upstream_commit" "$replayed"
+if "$dry_run"; then exit 0; fi
+
+mkdir -p "$root/.t3"
+lock="$root/.t3/custom-frontend.lock"
+/usr/bin/shlock -f "$lock" -p "$$" || {
+  printf 'A custom frontend build is already running.\n' >&2
+  exit 1
+}
+stage=""
+replacement=""
+dist="$root/apps/web/dist"
+cleanup() {
+  if [ -n "$replacement" ]; then
+    if [ -e "$replacement/dist" ] && [ ! -e "$dist" ]; then
+      /bin/mv "$replacement/dist" "$dist" || {
+        printf 'The original frontend is at %s/dist.\n' "$replacement" >&2
+        replacement=""
+      }
+    fi
+    if [ -n "$replacement" ]; then /bin/rm -rf -- "$replacement"; fi
+  fi
+  if [ -n "$stage" ]; then /bin/rm -rf -- "$stage"; fi
+  /bin/rm -f -- "$lock"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+test ! -L "$dist"
+
+receipt="stock=$tag source=$replayed"
+if ! "$stage_only" && [ -f "$dist/index.html" ] && [ -f "$dist/.custom-frontend-receipt" ] &&
+  [ "$(head -n 1 "$dist/.custom-frontend-receipt")" = "$receipt" ] &&
+  node "$root/scripts/custom-frontend/gloss-config.mjs" check "$dist"; then
+  printf 'Frontend is already built at %s\n' "$dist"
+  exit 0
+fi
+
+available_kib="$(df -Pk "$root" | awk 'NR == 2 { print $4 }')"
+if [[ ! "$available_kib" =~ ^[0-9]+$ ]] || [ "$available_kib" -lt $((8 * 1024 * 1024)) ]; then
+  printf 'The frontend build needs at least 8 GiB free for dependencies and staging. Check the build volume before retrying.\n' >&2
+  exit 1
+fi
+
+checkout="$root"
+if [ "$(git rev-parse HEAD)" != "$replayed" ] || [ -n "$(git status --porcelain)" ]; then
+  checkout="$root-frontend-build"
+  if [ ! -e "$checkout" ]; then
+    git worktree add --detach "$checkout" "$replayed"
+    mkdir -p "$checkout/.t3"
+    printf '%s\n' "$root" > "$checkout/.t3/custom-frontend-owner"
+  else
+    test "$(cat "$checkout/.t3/custom-frontend-owner")" = "$root"
+    test "$(git -C "$checkout" rev-parse --show-toplevel)" = "$checkout"
+    test -z "$(git -C "$checkout" status --porcelain)"
+    git -C "$checkout" switch --detach "$replayed"
+  fi
+  (cd "$checkout" && vp i --frozen-lockfile)
+elif [ ! -x "$checkout/node_modules/.bin/vp" ]; then
+  (cd "$checkout" && vp i --frozen-lockfile)
+fi
+
+stage="$(mktemp -d "$root/.t3/frontend-stage.XXXXXXXX")"
+vp="$checkout/node_modules/.bin/vp"
+(
+  cd "$checkout"
+  "$vp" run --filter @t3tools/web --filter @t3tools/client-runtime typecheck
+  "$vp" test run apps/web/src/components/Sidebar.logic.test.ts apps/web/src/themeBackground.test.ts \
+    apps/web/src/promptStashStore.test.ts apps/web/src/state/threads.test.ts \
+    apps/web/src/markdown/glossQueue.test.ts apps/web/src/reactCompilerCoverage.test.ts
+  cd apps/web
+  APP_VERSION="$version" "$vp" build --outDir "$stage"
+)
+test -s "$stage/index.html"
+(
+  cd "$checkout"
+  node ./scripts/custom-frontend/gloss-config.mjs stage "$stage"
+)
+printf '%s\n' "$receipt" > "$stage/.custom-frontend-receipt"
+if "$stage_only"; then
+  printf 'Candidate built at %s\n' "$stage"
+  stage=""
+  exit 0
+fi
+if [ -e "$dist" ]; then
+  replacement="$(mktemp -d "$root/.t3/frontend-replacement.XXXXXXXX")"
+  /bin/mv "$dist" "$replacement/dist"
+fi
+/bin/mv "$stage" "$dist"
+stage=""
+printf 'Active custom frontend: %s\n' "$dist"

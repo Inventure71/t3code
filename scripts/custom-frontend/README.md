@@ -1,0 +1,94 @@
+# T3 Code Custom Frontend
+
+This branch starts at stock Nightly `v0.1.16-nightly.20261210.6030`.
+The installed app provides the backend, desktop permissions, connections and
+T3 Connect sign-in. See [Custom frontends on desktop](../../docs/user/custom-frontends.md).
+
+## Build and load
+
+```sh
+scripts/custom-frontend/refresh
+```
+
+Open **View → Use Custom Frontend…** in stock T3 Code, paste the absolute
+`apps/web/dist` folder printed by the command, and choose **Trust and Use**.
+Use **View → Restore Bundled Frontend** to switch back. Save unsent drafts
+before switching frontends.
+
+Select **Ripple Live** in **Settings → Appearance**. Saved Ripple Through
+the Grain selections open as Ripple Live. The animation is built into the
+frontend and honors Reduce Motion.
+
+In **Settings → Custom → Ripple**, choose any of the eleven scenes. With
+**Auto-switch scenes** on, a manual choice lasts until the displayed switch
+time. With it off, the scene stays selected. **Edit schedule** expands the
+eight daily switch times, and **Reset times** restores the default schedule.
+The rotation plays every scene across those slots.
+
+**Pointer ripples** offers **Off**, **Click & drag**, and **Hover, click & drag**.
+**Typing ripples** sends waves off the composer's top edge as you type faster.
+**Reflect off messages and previews** makes them, the composer and the thread
+details card act as solid surfaces: waves, air, sparks and wax hit them and go
+around them instead of passing through. An open right panel ends the scene at
+its edge.
+
+## Gloss
+
+Open **Settings → Custom → Gloss** to choose text colors, highlights or off.
+Choose **exp-sol** under **T3 presets** for light emphasis and color on
+outcomes, facts, and selected terms and subjects. Expand **Customize style** to tune the
+preset’s colors and confidence settings. Choose a short, medium, or long example and select
+**Compare** to see it with the saved and draft styles. **Save style**
+applies the draft to your chats. The frontend requests Gloss's **latest**
+model with the original Markdown, including code and link syntax. T3 uses the
+returned label offsets to color rendered prose. Gloss saves its API requests
+in its local history.
+
+Gloss must provide its browser API at `127.0.0.1:46252`. The build reads the
+private browser capability from `GET /v1/browser-access` on Gloss's Unix
+socket. It stages that capability in the local build, so keep the folder
+private. The frontend renders standard Markdown while Gloss is unavailable.
+After enabling Gloss browser access, run the refresh command again.
+
+## Sidebar, attention, and stashes
+
+Use a group’s **chevron** to expand or collapse it. Click its **name or count**
+to toggle Smart view. Smart view applies to every copy of the group. Active
+and Pinned share their collapse state, with separate controls in the other
+sections. Collapsed
+groups with Smart view show unread results and pending decisions. In Active
+and Pinned, they can also keep the last visited thread that is still in the
+inbox and idle. A green outline marks unread results. Custom settings control
+the last-visited row.
+
+**Urgent** shows threads waiting on an answer or secure input above the
+thread list. Open a row to reach its request. Visiting the thread leaves it
+in Urgent until the request clears. The section can be turned off in
+**Settings → Custom → Sidebar & Composer**.
+
+The composer defaults to project stashes. Use the stash header to browse
+**Group stashes**, **Project stashes**, or **All stashes**. For a thread
+without a group, group scope falls back to its project. Set the default
+scope in **Settings → Custom → Sidebar & Composer**. Resetting custom
+preferences keeps stashes and drafts.
+
+## Refreshing after a stock update
+
+Run `scripts/custom-frontend/refresh --dry-run` to resolve the exact
+installed Nightly and check that the patch series replays. The default stock
+bundle is `/Applications/T3 Code (Nightly).app`. Override it with
+`T3_STOCK_APP` if needed.
+
+Run `scripts/custom-frontend/refresh --stage-only` to test and build a
+candidate in `.t3` while the installed frontend keeps running.
+
+The regular command tests and builds before replacing `apps/web/dist`. A
+conflict, failed test, or failed build leaves the current frontend in place.
+It uses one reusable build worktree when the candidate differs from the
+current checkout. The stock app reloads the watched folder after replacement.
+The previous bundle is removed after the replacement succeeds. To roll back a
+custom change, revert its commit on the custom branch and rerun the refresh.
+Keep the app pointed at `apps/web/dist`.
+
+The command does not switch frontends, approve trust, start a server, or
+install a schedule.

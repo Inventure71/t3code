@@ -6,6 +6,7 @@ import {
   type EnvironmentId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type PreviewAnnotationPayload,
+  type ProjectId,
   type ThreadContextRecord,
 } from "@t3tools/contracts";
 import {
@@ -24,9 +25,11 @@ import { type ComposerPromptEditorHandle } from "../ComposerPromptEditorTiptap";
 import {
   MAX_STASH_ENTRIES,
   type PromptStashEntry,
+  entriesForStashScope,
   partitionStashAttachments,
   usePromptStashStore,
 } from "../../promptStashStore";
+import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { PendingUserInputProgress } from "../../pendingUserInput";
 import { type PendingUserInput } from "../../session-logic";
 import { type ReviewCommentContext } from "../../reviewCommentContext";
@@ -82,6 +85,8 @@ import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread
 import { isInsideRestingComposerControlScope } from "./composerEventScope";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { isSideChatCommandTarget, isSideChatShortcutTarget } from "./useChatShortcuts";
+import { type StashScope, useCustomFrontendPreferences } from "../../customFrontendPreferences";
+import { isCustomMacFrontend } from "../../customMacFrontend";
 import { useStableCallback } from "../../hooks/useStableCallback";
 
 const OPEN_MODAL_DIALOG_SELECTOR =
@@ -100,6 +105,8 @@ export interface QueuedMessageStashMove {
 export function useComposerStash(input: {
   readonly environmentId: EnvironmentId;
   readonly linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
+  readonly activeProjectId: ProjectId | null;
+  readonly activeGroupId?: string | undefined;
   readonly composerDraftTarget: ChatComposerProps["composerDraftTarget"];
   readonly promptRef: ChatComposerProps["promptRef"];
   readonly readAttachmentDraft: () => Pick<ComposerThreadDraftState, "images" | "files">;
@@ -141,6 +148,8 @@ export function useComposerStash(input: {
   const {
     environmentId,
     linkedEnvironments,
+    activeProjectId,
+    activeGroupId,
     composerDraftTarget,
     promptRef,
     readAttachmentDraft,
@@ -187,28 +196,74 @@ export function useComposerStash(input: {
   const setComposerDraftEnvironmentContexts = useComposerDraftStore(
     (store) => store.setEnvironmentContexts,
   );
+  const projectKey = activeProjectId
+    ? scopedProjectKey(scopeProjectRef(environmentId, activeProjectId))
+    : null;
+  const [{ stashScope: customScope }] = useCustomFrontendPreferences();
+  const scope = isCustomMacFrontend ? customScope : "project";
+  const groupId = isCustomMacFrontend ? activeGroupId : undefined;
   const [openMenuAnchor, setOpenMenuAnchor] = useState<{
     readonly prompt: string;
     readonly composerMenuOpen: boolean;
+    readonly projectKey: string | null;
+    readonly groupId: string | undefined;
+    readonly scope: StashScope;
+    readonly browseScope: StashScope;
   } | null>(null);
-  const closeStashMenu = () => setOpenMenuAnchor(null);
-  const toggleOpen = () =>
-    setOpenMenuAnchor((current) => (current === null ? { prompt, composerMenuOpen } : null));
+  const closeStashMenu = () => {
+    setOpenMenuAnchor(null);
+  };
+  const toggleOpen = () => {
+    if (openMenuAnchor === null) {
+      setOpenMenuAnchor({
+        prompt,
+        composerMenuOpen,
+        projectKey,
+        groupId,
+        scope,
+        browseScope: scope,
+      });
+    } else {
+      closeStashMenu();
+    }
+  };
   if (openMenuAnchor !== null) {
-    if (openMenuAnchor.prompt !== prompt) {
-      setOpenMenuAnchor(null);
+    if (
+      openMenuAnchor.prompt !== prompt ||
+      openMenuAnchor.projectKey !== projectKey ||
+      openMenuAnchor.groupId !== groupId ||
+      openMenuAnchor.scope !== scope
+    ) {
+      closeStashMenu();
     } else if (openMenuAnchor.composerMenuOpen !== composerMenuOpen) {
-      setOpenMenuAnchor(composerMenuOpen ? null : { prompt, composerMenuOpen });
+      if (composerMenuOpen) closeStashMenu();
+      else setOpenMenuAnchor({ ...openMenuAnchor, composerMenuOpen });
     }
   }
   // Each stash bumps the key; the badge replays its one-shot pulse animation per key.
   const [stashPulseKey, setStashPulseKey] = useState(0);
   const stashInFlightRef = useRef<Set<string>>(new Set());
 
-  const stashQueue = usePromptStashStore((state) => state.entries);
+  const entries = usePromptStashStore((state) => state.entries);
+  const projectQueue = entriesForStashScope(entries, "project", projectKey, groupId);
+  const groupQueue =
+    groupId === undefined
+      ? projectQueue
+      : entriesForStashScope(entries, "group", projectKey, groupId);
+  const queues = { all: entries, project: projectQueue, group: groupQueue };
+  const browseScope = openMenuAnchor?.browseScope ?? scope;
+  const stashQueue = queues[browseScope];
+  const stashBadgeCount = queues[scope].length;
+  const stashBadgeCounts = isCustomMacFrontend
+    ? { group: groupQueue.length, project: projectQueue.length, all: entries.length }
+    : undefined;
   const stashEntryToQueue = usePromptStashStore((state) => state.stashEntry);
   const takeStashEntry = usePromptStashStore((state) => state.takeEntry);
   const finalizeStashEntryImages = usePromptStashStore((state) => state.finalizeEntryImages);
+  const isCurrentScope = useStableCallback(
+    (expected: typeof scope, expectedProject: string | null, expectedGroup: string | undefined) =>
+      scope === expected && projectKey === expectedProject && groupId === expectedGroup,
+  );
 
   const pulseStashBadge = () => {
     setStashPulseKey((key) => key + 1);
@@ -236,6 +291,7 @@ export function useComposerStash(input: {
   });
 
   const restoreStashEntry = async (menuEntry: PromptStashEntry) => {
+    if (!stashQueue.some((entry) => entry.id === menuEntry.id)) return;
     const filesToVerify = menuEntry.files ?? [];
     if (filesToVerify.some((file) => file.environmentId !== environmentId)) {
       toastManager.add({
@@ -297,6 +353,7 @@ export function useComposerStash(input: {
     // so abort and leave the entry restorable where the user now is.
     if (
       isRevertingCheckpoint() ||
+      !isCurrentScope(scope, projectKey, groupId) ||
       !isComposerDraftTargetOpen(composerTargetKey(composerDraftTarget)) ||
       refuseRestoreDuringQuestion(menuEntry)
     ) {
@@ -594,6 +651,7 @@ export function useComposerStash(input: {
   const restoreStashEntryStable = useStableCallback(restoreStashEntry);
 
   const deleteStashEntry = (entry: PromptStashEntry) => {
+    if (!stashQueue.some((candidate) => candidate.id === entry.id)) return;
     const { entry: removed, durable } = takeStashEntry(entry.id);
     if (!stashQueue.some((candidate) => candidate.id !== entry.id)) {
       closeStashMenu();
@@ -665,7 +723,8 @@ export function useComposerStash(input: {
     }
     if (prompt.length === 0 && images.length === 0 && files.length === 0) {
       const entries = usePromptStashStore.getState().entries;
-      const entry = entries.length === 1 ? entries[0] : undefined;
+      const visible = entriesForStashScope(entries, browseScope, projectKey, groupId);
+      const entry = visible.length === 1 ? visible[0] : undefined;
       if (entry && !entry.pendingImageCount) {
         await restoreStashEntry(entry);
       } else {
@@ -732,6 +791,8 @@ export function useComposerStash(input: {
       // encoding are not wiped.
       const { full, written, durable } = stashEntryToQueue({
         id: entryId,
+        projectKey,
+        ...(groupId === undefined ? {} : { groupId }),
         createdAt: new Date().toISOString(),
         prompt,
         attachments: [],
@@ -890,8 +951,6 @@ export function useComposerStash(input: {
   const toggleStashMenu = () => {
     if (isComposerCollapsedMobile) {
       expandMobileComposer();
-      setOpenMenuAnchor({ prompt, composerMenuOpen });
-      return;
     }
     toggleOpen();
   };
@@ -956,6 +1015,16 @@ export function useComposerStash(input: {
 
   return {
     stashQueue,
+    stashBadgeCount,
+    stashBadgeCounts,
+    stashScopePicker: stashBadgeCounts
+      ? {
+          counts: stashBadgeCounts,
+          value: browseScope,
+          onChange: (browseScope: StashScope) =>
+            setOpenMenuAnchor((current) => (current ? { ...current, browseScope } : current)),
+        }
+      : undefined,
     isStashMenuOpen: openMenuAnchor !== null,
     closeStashMenu,
     stashPulseKey,

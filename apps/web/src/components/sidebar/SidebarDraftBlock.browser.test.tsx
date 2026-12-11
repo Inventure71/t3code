@@ -1,5 +1,12 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { Profiler } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -10,6 +17,29 @@ import { SidebarDraftBlock, useSidebarDrafts } from "./SidebarDraftBlock";
 import { DEFAULT_SIDEBAR_ROW_LAYOUT } from "./sidebarRowLayout";
 
 const NO_TERMINAL_LABELS: ReadonlyMap<string, string> = new Map();
+const ENVIRONMENT_ID = EnvironmentId.make("draft-preview-environment");
+const CODEX = ProviderInstanceId.make("codex");
+const PILL_ENVIRONMENTS = {
+  labels: new Map([[ENVIRONMENT_ID, "Mac Studio"]]),
+  machines: new Map([[ENVIRONMENT_ID, "mac-studio" as const]]),
+  providers: new Map([
+    [
+      ENVIRONMENT_ID,
+      new Map([
+        [
+          CODEX,
+          {
+            instanceId: CODEX,
+            driverKind: ProviderDriverKind.make("codex"),
+            enabled: true,
+            displayName: "Codex",
+            models: [],
+          },
+        ],
+      ]),
+    ],
+  ]),
+};
 
 function DraftBlock(props: {
   routeDraftId?: string | null;
@@ -29,6 +59,7 @@ function DraftBlock(props: {
       projectDisplayNameByKey={props.projectDisplayNameByKey ?? new Map()}
       routeDraftId={routeDraftId}
       layout={DEFAULT_SIDEBAR_ROW_LAYOUT}
+      pillEnvironments={PILL_ENVIRONMENTS}
       onNavigateToDraft={vi.fn()}
       onDraftContextMenu={vi.fn()}
     />
@@ -45,7 +76,7 @@ it("keeps draft previews current through edits, promotion and removal", async ()
     draftThreadsByThreadKey: {},
     logicalProjectDraftThreadKeyByLogicalProjectKey: {},
   });
-  const environmentId = EnvironmentId.make("draft-preview-environment");
+  const environmentId = ENVIRONMENT_ID;
   const projectRef = scopeProjectRef(environmentId, ProjectId.make("draft-preview-project"));
   const draftId = DraftId.make("draft-preview");
   const threadId = ThreadId.make("draft-preview-thread");
@@ -63,8 +94,14 @@ it("keeps draft previews current through edits, promotion and removal", async ()
   await act(() => {
     initial.setProjectDraftThreadId(projectRef, draftId, { threadId });
     initial.setPrompt(draftId, "First draft preview");
+    initial.setModelSelection(draftId, { instanceId: CODEX, model: "gpt-5.4" });
   });
   await expect.element(row).toHaveAccessibleName("First draft preview, Unsent draft");
+  const pill = row.element().querySelector("[data-sidebar-thread-pill]")!;
+  expect(pill.querySelector("[data-sidebar-pill-title]")?.textContent).toBe("First draft preview");
+  expect(pill.querySelector("[data-sidebar-pill-device]")?.textContent).toBe("Mac Studio");
+  expect(pill.querySelector('[data-sidebar-pill-provider] [aria-label="Codex"]')).not.toBeNull();
+  expect(pill.textContent).not.toContain("gpt-5.4");
 
   const rendersBeforeOtherComposer = onRender.mock.calls.length;
   await act(() =>

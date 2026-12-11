@@ -3072,6 +3072,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   const {
     stashQueue,
+    stashBadgeCount,
+    stashBadgeCounts,
+    stashScopePicker,
     isStashMenuOpen,
     closeStashMenu,
     stashPulseKey,
@@ -3081,6 +3084,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   } = useComposerStash({
     environmentId,
     linkedEnvironments,
+    activeProjectId: activeThread?.projectId ?? activeProjectId,
+    activeGroupId: activeThread?.group?.id,
     composerDraftTarget,
     promptRef,
     readAttachmentDraft: () => ({
@@ -4549,7 +4554,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           ) : null}
         </ComposerBanner.Column>
         <ComposerStashBadge
-          count={stashQueue.length}
+          count={stashBadgeCount}
+          scopeCounts={stashBadgeCounts}
           menuOpen={isStashMenuOpen}
           pulseKey={stashPulseKey}
           onToggleMenu={toggleStashMenuStable}
@@ -4684,6 +4690,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   <ComposerStashMenu
                     composerFormRef={composerFormRef}
                     entries={stashQueue}
+                    scopePicker={stashScopePicker}
                     stashShortcutLabel={shortcutLabelForCommand(keybindings, "composer.stash", {
                       context: {
                         terminalFocus: false,

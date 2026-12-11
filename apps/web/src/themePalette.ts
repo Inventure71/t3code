@@ -36,6 +36,8 @@ import { appAtomRegistry, subscribeAtomChanges } from "./rpc/atomRegistry";
 import { applyThemeBackground } from "./themeBackground";
 import { applyThemeCss } from "./themeCss";
 import { themeServerEnvironmentThemesAtom } from "./state/server";
+import { isCustomMacFrontend } from "./customMacFrontend";
+import { RIPPLE_LIVE_THEME_ID, RIPPLE_THEME_ID } from "./rippleThemes";
 
 export { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME, T3_CHAT_THEME, THEME_COLOR_ROLES };
 export type { ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition, ThemeVariants };
@@ -226,7 +228,7 @@ function parseThemeSyntax(value: unknown): ThemeDefinition["syntax"] {
 
 function parseStoredTheme(value: unknown): ThemeDefinition | null {
   if (!isRecord(value)) return null;
-  if (!isThemeId(value.id) || RESERVED_THEME_IDS.has(value.id)) return null;
+  if (!isThemeId(value.id) || isReservedThemeId(value.id)) return null;
   if (!isThemeLabel(value.label) || !isThemeAppearance(value.appearance)) return null;
   const colors = parseStoredThemeColors(value.colors, value.appearance);
   if (!colors) return null;
@@ -398,18 +400,30 @@ function readStoredEnvironmentThemes(): ReadonlyArray<ThemeDefinition> {
  * first render paint the selected palette. Kept alive because theme lookups read it
  * outside React on every repaint.
  */
-export const environmentThemeDefinitionsAtom = Atom.make((get) => {
+const publishedThemeDefinitionsAtom = Atom.make((get) => {
   const published = get(publishedThemesAtom);
   const definitions =
     published === null ? readStoredEnvironmentThemes() : publishedThemeDefinitions(published);
   const previous = Option.getOrNull(get.self<ReadonlyArray<ThemeDefinition>>());
   return previous !== null && Equal.equals(previous, definitions) ? previous : definitions;
+}).pipe(Atom.withLabel("web-published-environment-theme-definitions"));
+
+export const environmentThemeDefinitionsAtom = Atom.make((get) => {
+  const definitions = get(publishedThemeDefinitionsAtom);
+  if (!isCustomMacFrontend) return definitions;
+  return definitions.map((theme) =>
+    theme.id === RIPPLE_THEME_ID
+      ? // oxlint-disable-next-line t3code/no-untranslated-copy -- Ripple Live is a theme name.
+        { ...theme, id: RIPPLE_LIVE_THEME_ID, label: "Ripple Live" }
+      : theme,
+  );
 }).pipe(Atom.keepAlive, Atom.withLabel("web-environment-theme-definitions"));
 
-export function storePublishedEnvironmentThemes(definitions: ReadonlyArray<ThemeDefinition>) {
+export function storePublishedEnvironmentThemes() {
   if (appAtomRegistry.get(publishedThemesAtom) === null) return;
   try {
-    window.localStorage.setItem(ENVIRONMENT_THEMES_STORAGE_KEY, JSON.stringify(definitions));
+    const published = appAtomRegistry.get(publishedThemeDefinitionsAtom);
+    window.localStorage.setItem(ENVIRONMENT_THEMES_STORAGE_KEY, JSON.stringify(published));
   } catch {
     // Without the stored copy the next launch paints stock colors until connect.
   }
@@ -420,7 +434,9 @@ function getEnvironmentThemes(): ReadonlyArray<ThemeDefinition> {
 }
 
 export function isReservedThemeId(themeId: string): boolean {
-  return RESERVED_THEME_IDS.has(themeId);
+  return (
+    RESERVED_THEME_IDS.has(themeId) || (isCustomMacFrontend && themeId === RIPPLE_LIVE_THEME_ID)
+  );
 }
 
 export function getStoredCustomThemeCollection(
@@ -465,6 +481,7 @@ const LEGACY_THEME_ID_ALIASES: Readonly<Record<string, string>> = {
 };
 
 function normalizeThemeId(themeId: string): string {
+  if (isCustomMacFrontend && themeId === RIPPLE_THEME_ID) return RIPPLE_LIVE_THEME_ID;
   return Object.hasOwn(LEGACY_THEME_ID_ALIASES, themeId)
     ? (LEGACY_THEME_ID_ALIASES[themeId] ?? themeId)
     : themeId;
@@ -1441,7 +1458,7 @@ function storedThemeHasCollectionId(storedTheme: unknown, collectionId: string):
 }
 
 export function installCustomTheme(theme: ThemeDefinition): ThemeDefinition {
-  if (RESERVED_THEME_IDS.has(theme.id)) {
+  if (isReservedThemeId(theme.id)) {
     throw new Error(m(msg`The theme id "${{ id: theme.id }}" is reserved.`));
   }
   const library = getWritableCustomThemeLibrary();
@@ -1458,7 +1475,7 @@ export function installCustomTheme(theme: ThemeDefinition): ThemeDefinition {
 }
 
 export function updateCustomTheme(theme: ThemeDefinition): ThemeDefinition {
-  if (RESERVED_THEME_IDS.has(theme.id)) {
+  if (isReservedThemeId(theme.id)) {
     throw new Error(m(msg`The theme id "${{ id: theme.id }}" is reserved.`));
   }
 
@@ -1524,7 +1541,7 @@ export function replaceCustomThemeCollection(
     }
   }
   const conflictingTheme = replacement.find(
-    (theme) => RESERVED_THEME_IDS.has(theme.id) || occupiedIds.has(theme.id),
+    (theme) => isReservedThemeId(theme.id) || occupiedIds.has(theme.id),
   );
   if (conflictingTheme) {
     throw new Error(
@@ -1626,7 +1643,7 @@ export function parseThemeFile(value: unknown): ThemeDefinition {
   if (!isThemeId(id)) {
     throw new Error(m(msg("Theme ids may only contain lowercase letters, numbers, and hyphens.")));
   }
-  if (RESERVED_THEME_IDS.has(id)) {
+  if (isReservedThemeId(id)) {
     throw new Error(m(msg`The theme id "${{ id }}" is reserved.`));
   }
 

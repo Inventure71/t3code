@@ -137,6 +137,7 @@ function WorkflowMemberRow({
 export function ThreadLineageWorkflowRow({
   group,
   header,
+  compact = false,
   providerInstanceId,
   provider,
   providers,
@@ -149,6 +150,7 @@ export function ThreadLineageWorkflowRow({
 }: {
   readonly group: SubagentWorkflowGroup;
   readonly header: ReactNode;
+  readonly compact?: boolean;
   readonly providerInstanceId: ProviderInstanceId;
   readonly provider: ServerProvider | undefined;
   readonly providers: ReadonlyArray<ServerProvider> | undefined;
@@ -165,8 +167,9 @@ export function ThreadLineageWorkflowRow({
   const [phaseOpen, setPhaseOpen] = useState<ReadonlyMap<number, boolean>>(() => new Map());
   const label = group.workflow.workflowName ?? group.workflow.title;
   const phases = group.phases.filter((phase) => phase.members.length > 0);
+  const Wrapper = compact ? "div" : "li";
   return (
-    <li className="group" data-workflow-expanded={expanded ? "" : undefined}>
+    <Wrapper className="group" data-workflow-expanded={expanded ? "" : undefined}>
       <div className={cn("relative", THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS)}>
         {header}
         {onStop ? (
@@ -295,6 +298,6 @@ export function ThreadLineageWorkflowRow({
           ) : null}
         </ul>
       ) : null}
-    </li>
+    </Wrapper>
   );
 }

@@ -17,8 +17,8 @@ export function useEnvironmentThemeDefinitions(): ReadonlyArray<ThemeDefinition>
  * only land if the active theme is re-applied.
  */
 export function startEnvironmentThemeRepaint(): () => void {
-  return subscribeAtomChanges(environmentThemeDefinitionsAtom, (definitions) => {
-    storePublishedEnvironmentThemes(definitions);
+  return subscribeAtomChanges(environmentThemeDefinitionsAtom, () => {
+    storePublishedEnvironmentThemes();
     refreshTheme({ preservePreview: true });
   });
 }

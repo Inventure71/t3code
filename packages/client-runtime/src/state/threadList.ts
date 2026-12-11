@@ -15,7 +15,7 @@ import {
   threadSearchSubject,
   type ThreadSearchShell,
 } from "./threadSearch.ts";
-import { adjacentGroupMembers, placePinnedGroups } from "./threadGroups.ts";
+import { adjacentGroupMembers, placeInboxGroups } from "./threadGroups.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
 import { isShownUnderParent, movedThreadCopyKeys } from "./threadShell.ts";
 import {
@@ -189,6 +189,7 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
   /** Settled threads with queued offline outbox messages stay out of Settled. */
   readonly queuedThreadKeys?: ReadonlySet<string> | undefined;
   readonly workingShelfEnabled?: boolean | undefined;
+  readonly keepWorkingGroupPlace?: boolean | undefined;
   /** Boring mode: sort active threads by user's latest message instead of order key. */
   readonly sortActiveBySend?: boolean | undefined;
   readonly isWorking?: ((thread: T) => boolean) | undefined;
@@ -207,6 +208,8 @@ export interface ThreadListPartition<T> {
   readonly pinnedThreads: readonly T[];
   readonly activeThreads: readonly T[];
   readonly workingThreads: readonly T[];
+  /** Grouped Working threads that also have a logical place in Active for the sidebar heading. */
+  readonly activeWorking: ReadonlySet<T>;
   readonly snoozedThreads: readonly T[];
   readonly settledThreads: readonly T[];
   readonly searchableThreads: readonly T[];
@@ -257,19 +260,18 @@ export function partitionThreadList<T extends PartitionableThread>(
       snoozed: isSnoozed,
       settled: isSettled,
       pinned: isPinned,
-      // A group stays in place while its members work, so its threads never wait in Working.
       working:
         !isSnoozed &&
         !isSettled &&
         !isPinned &&
         workingShelfEnabled &&
-        !thread.group &&
+        (!thread.group || input.keepWorkingGroupPlace !== undefined) &&
         checkWorking(thread),
     });
     pushToSection(section, thread, pinned, active, working, snoozed, settled);
   }
 
-  placePinnedGroups(pinned, active);
+  const activeWorking = placeInboxGroups(pinned, active, working, input.keepWorkingGroupPlace);
   const pinnedThreads = adjacentGroupMembers(sortPinnedThreadsByOrderKey(pinned));
   const activeThreads = adjacentGroupMembers(
     input.sortActiveBySend
@@ -279,7 +281,10 @@ export function partitionThreadList<T extends PartitionableThread>(
         : sortActiveThreadsByOrderKey(active, undefined, visibleThreads),
     true,
   );
-  const workingThreads = adjacentGroupMembers(sortWorkingThreadsBySend(working), true);
+  const sortedWorking = sortWorkingThreadsBySend(working);
+  const workingThreads = input.keepWorkingGroupPlace
+    ? sortedWorking
+    : adjacentGroupMembers(sortedWorking, true);
   const snoozedByWake = sortSnoozedThreads(snoozed);
   const snoozedThreads = adjacentGroupMembers(snoozedByWake, true);
   // Settled stays in settled order: the shelf pages by thread, then gathers each page's groups.
@@ -293,11 +298,12 @@ export function partitionThreadList<T extends PartitionableThread>(
     pinnedThreads,
     activeThreads,
     workingThreads,
+    activeWorking,
     snoozedThreads,
     settledThreads,
     searchableThreads: [
       ...pinnedThreads,
-      ...activeThreads,
+      ...activeThreads.filter((thread) => !activeWorking.has(thread)),
       ...workingThreads,
       ...snoozedThreads,
       ...settledThreads,

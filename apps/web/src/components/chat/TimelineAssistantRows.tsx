@@ -71,6 +71,10 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
           >
             <ChatMarkdown
               text={messageText}
+              formatterPresentation={
+                text.length > 0 &&
+                (!row.projectedItem || row.projectedItem.item.status === "completed")
+              }
               renderInsights
               previewMarkdownFences
               cwd={ctx.markdownCwd}
@@ -133,6 +137,7 @@ export function SentMessageTimelineRow({
       >
         <ChatMarkdown
           text={row.text}
+          formatterPresentation
           previewMarkdownFences
           cwd={ctx.markdownCwd}
           threadRef={ctx.threadRef ?? undefined}

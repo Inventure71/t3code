@@ -1,0 +1,59 @@
+import * as Schema from "effect/Schema";
+import {
+  readLocalStorageValue,
+  subscribeLocalStorageKey,
+  useLocalStorage,
+} from "./hooks/useLocalStorage";
+
+const STORAGE_KEY = "t3code:custom-frontend-preferences";
+export const STASH_SCOPES = ["all", "project", "group"] as const;
+export type StashScope = (typeof STASH_SCOPES)[number];
+
+const Preferences = Schema.Struct({
+  showUrgentThreads: Schema.optionalKey(Schema.Boolean),
+  workingInsideGroups: Schema.optionalKey(Schema.Boolean),
+  keepWorkingGroupPlace: Schema.optionalKey(Schema.Boolean),
+  groupWorkingThreads: Schema.optionalKey(Schema.Boolean),
+  showGroupRunningCounts: Schema.optionalKey(Schema.Boolean),
+  showThreadGroupIcons: Schema.optionalKey(Schema.Boolean),
+  twoLineThreadPills: Schema.optionalKey(Schema.Boolean),
+  smartGroupView: Schema.optionalKey(Schema.Boolean),
+  stashScope: Schema.optionalKey(Schema.Literals(STASH_SCOPES)),
+  keepLastVisitedInSmartView: Schema.optionalKey(Schema.Boolean),
+  warmGlossReplies: Schema.optionalKey(Schema.Boolean),
+});
+
+type PreferenceOverrides = typeof Preferences.Type;
+
+export const DEFAULT_CUSTOM_FRONTEND_PREFERENCES = {
+  showUrgentThreads: true,
+  workingInsideGroups: true,
+  keepWorkingGroupPlace: true,
+  groupWorkingThreads: true,
+  showGroupRunningCounts: true,
+  showThreadGroupIcons: true,
+  twoLineThreadPills: true,
+  smartGroupView: true,
+  stashScope: "project",
+  keepLastVisitedInSmartView: true,
+  warmGlossReplies: true,
+} satisfies Required<PreferenceOverrides>;
+
+export function readCustomFrontendPreferences() {
+  return {
+    ...DEFAULT_CUSTOM_FRONTEND_PREFERENCES,
+    ...readLocalStorageValue(STORAGE_KEY, {}, Preferences),
+  };
+}
+
+export const subscribeCustomFrontendPreferences = (onChange: () => void) =>
+  subscribeLocalStorageKey(STORAGE_KEY, onChange);
+
+export function useCustomFrontendPreferences() {
+  const [values, setValues] = useLocalStorage(STORAGE_KEY, {}, Preferences);
+  return [
+    { ...DEFAULT_CUSTOM_FRONTEND_PREFERENCES, ...values },
+    (patch: PreferenceOverrides) => setValues((current) => ({ ...current, ...patch })),
+    () => setValues({}),
+  ] as const;
+}

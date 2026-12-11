@@ -1,0 +1,198 @@
+import { Fragment, useEffect, useState } from "react";
+import { jsx, jsxs } from "react/jsx-runtime";
+import { toJsxRuntime } from "hast-util-to-jsx-runtime";
+import type { Root } from "hast";
+import { msg, T, useGT, useMessages } from "gt-react";
+
+import type { useFormatterSettings } from "../../customAppearancePreferences";
+import type { GlossStyle } from "../../glossPreferences";
+import { previewGlossStyle } from "../../markdown/formatterPresentation";
+import { Button } from "../ui/button";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { SettingsRow } from "./settingsLayout";
+
+export type GlossSelection = {
+  appearance: ReturnType<typeof useFormatterSettings>[0];
+  style: GlossStyle;
+};
+
+const examples = {
+  short: {
+    title: msg("Short"),
+    text: msg("Maya confirmed the $80 refund for Friday."),
+  },
+  medium: {
+    title: msg("Medium"),
+    text: msg(
+      "Ada approved the release for December 15. The migration succeeded, and the final cost was $40.",
+    ),
+  },
+  long: {
+    title: msg("Long"),
+    text: msg(
+      "On October 8, Priya and Leo reviewed the rollout in Barcelona. The payments migration succeeded and reduced processing time by 30%, but the first export failed because a permission was missing. The team restored access and verified the retry with three test accounts.\n\nThe next step is to send the release notes to Atlas on Monday. Priya will confirm the $1,200 support budget, and Leo will check whether the monitoring alert needs a lower threshold. The evening launch remains tentative until the last accessibility check is complete.",
+    ),
+  },
+} as const;
+type Example = keyof typeof examples;
+type ExampleCache = Map<string, Promise<Root | null>>;
+
+function GlossExampleNote({
+  sample,
+  selection,
+  title,
+  revision,
+  cache,
+}: {
+  sample: string;
+  selection: GlossSelection;
+  title?: string | undefined;
+  revision: number | null;
+  cache: ExampleCache;
+}) {
+  const gt = useGT();
+  const key = JSON.stringify([sample, selection.style, selection.appearance]);
+  const enabled = revision !== null && selection.appearance !== "off";
+  const [result, setResult] = useState<{ key: string; revision: number; tree: Root | null } | null>(
+    null,
+  );
+  const current = enabled && result?.key === key && result.revision === revision ? result : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Synchronizes the selected example with Gloss without submitting each intermediate draft.
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    const timer = setTimeout(
+      () => {
+        let request = cache.get(key);
+        if (!request) {
+          const [text, style, mode] = JSON.parse(key) as [
+            string,
+            GlossStyle,
+            GlossSelection["appearance"],
+          ];
+          request = previewGlossStyle(text, style, mode === "highlights");
+          cache.set(key, request);
+          if (cache.size > 24) cache.delete(cache.keys().next().value!);
+          void request.then((tree) => {
+            if (!tree && cache.get(key) === request) cache.delete(key);
+          });
+        }
+        void request.then((tree) => {
+          if (active) setResult({ key, revision, tree });
+        });
+      },
+      cache.has(key) ? 0 : 160,
+    );
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [cache, enabled, key, revision]);
+
+  return (
+    <section aria-label={title} className="flex min-w-0 flex-col">
+      {title ? <h4 className="mb-1.5 text-xs font-medium text-muted-foreground">{title}</h4> : null}
+      <div
+        aria-busy={enabled && !current}
+        className="chat-markdown flex-1 whitespace-pre-wrap rounded-lg border border-border/70 bg-background/70 p-3 text-sm leading-relaxed"
+      >
+        {current?.tree ? toJsxRuntime(current.tree, { Fragment, jsx, jsxs }) : sample}
+      </div>
+      {current?.tree === null ? (
+        <p
+          role="status"
+          className="mt-1 text-xs text-muted-foreground"
+        >{gt`Gloss is unavailable`}</p>
+      ) : null}
+    </section>
+  );
+}
+
+export function GlossExamples({
+  saved,
+  draft,
+  onCompare,
+}: {
+  saved: GlossSelection;
+  draft: GlossSelection;
+  onCompare: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const [example, setExample] = useState<Example>("medium");
+  const [comparing, setComparing] = useState(false);
+  const [revision, setRevision] = useState<number | null>(null);
+  const [cache] = useState<ExampleCache>(() => new Map());
+  const sample = m(examples[example].text);
+
+  return (
+    <SettingsRow
+      title={gt`Example note`}
+      control={
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="w-40 max-w-full">
+            <Select
+              value={example}
+              onValueChange={(value) => {
+                if (value === "short" || value === "medium" || value === "long") setExample(value);
+              }}
+            >
+              <SelectTrigger size="sm" aria-label={gt`Example length`}>
+                <SelectValue>{m(examples[example].title)}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {(["short", "medium", "long"] as const).map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {m(examples[value].title)}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-pressed={comparing}
+            onClick={() => {
+              if (!comparing) onCompare();
+              setComparing(!comparing);
+              setRevision((value) => (value ?? 0) + 1);
+            }}
+          >
+            <T>Compare</T>
+          </Button>
+          {!comparing ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setRevision((value) => (value ?? 0) + 1)}
+            >
+              <T>Preview style</T>
+            </Button>
+          ) : null}
+        </div>
+      }
+    >
+      <div className={comparing ? "my-3 grid gap-3 @min-[34rem]/settings-row:grid-cols-2" : "my-3"}>
+        <GlossExampleNote
+          sample={sample}
+          selection={comparing ? saved : draft}
+          title={comparing ? gt`Saved style` : undefined}
+          revision={revision}
+          cache={cache}
+        />
+        {comparing ? (
+          <GlossExampleNote
+            sample={sample}
+            selection={draft}
+            title={gt`Draft style`}
+            revision={revision}
+            cache={cache}
+          />
+        ) : null}
+      </div>
+    </SettingsRow>
+  );
+}

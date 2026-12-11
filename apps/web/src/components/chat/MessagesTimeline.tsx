@@ -1,3 +1,5 @@
+import type { AttentionNavigation } from "../../threadAttention";
+import { timelineAttentionEntry } from "./timelineAttentionTarget";
 import { readAloudController } from "../../speech/readAloud";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
 import { readAloudSourceAt } from "../../speech/readAloudHighlight";
@@ -261,6 +263,7 @@ interface MessagesTimelineProps {
   canOperateThread?: boolean;
   onRespondToApproval?: TimelineRowSharedState["onRespondToApproval"];
   citationRequest?: AssistantCitationRequest | null;
+  attentionTarget?: AttentionNavigation | undefined;
   citationHistory?: CitedHistory;
   onCiteAssistantText?: (
     citation: AssistantCitation,
@@ -404,6 +407,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   canOperateThread = false,
   onRespondToApproval,
   citationRequest = null,
+  attentionTarget,
   citationHistory = CITED_HISTORY_LOADING,
   onCiteAssistantText,
   getShortcutContext,
@@ -642,7 +646,42 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   const toolCallVisibility =
     findActive && preferredToolCallVisibility === "zen" ? "hideAll" : preferredToolCallVisibility;
-  const revealedMessageId = citationRequest?.citation.messageId ?? null;
+  const [attentionOpenedFor, setAttentionOpenedFor] = useState<{
+    token: string;
+    entry: TimelineEntry;
+  } | null>(null);
+  const attentionEntry =
+    attentionTarget && attentionOpenedFor?.token !== attentionTarget.token
+      ? timelineAttentionEntry(timelineEntries, attentionTarget)
+      : undefined;
+  const linkedEntry =
+    attentionEntry ??
+    (attentionOpenedFor?.token === attentionTarget?.token ? attentionOpenedFor?.entry : undefined);
+  const revealedMessageId =
+    citationRequest?.citation.messageId ??
+    (linkedEntry?.kind === "message" ? linkedEntry.message.id : null);
+  if (attentionEntry && attentionTarget) {
+    const runId = timelineTurnFoldRunIdsByEntryId({
+      timelineEntries,
+      latestRun,
+      runningRunId,
+      isWorking,
+      runlessWorkActive,
+      toolCallVisibility,
+      revealedMessageId,
+    }).get(attentionEntry.id);
+    if (runId)
+      setExpandedRunIds((current) => (current.has(runId) ? current : new Set(current).add(runId)));
+    const attempt = attentionEntry.attempt;
+    if (attempt?.status === "superseded") {
+      setExpandedAttemptIds((current) =>
+        current.has(attempt.id) ? current : new Set(current).add(attempt.id),
+      );
+    }
+    setAttentionOpenedFor({ token: attentionTarget.token, entry: attentionEntry });
+  } else if (!attentionTarget && attentionOpenedFor !== null) {
+    setAttentionOpenedFor(null);
+  }
   // Imported turns and post-steer work fold under synthetic keys, not the entries' run ids.
   const findFoldRunIds = findActive
     ? timelineTurnFoldRunIdsByEntryId({
@@ -922,6 +961,56 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onCitationListLoad();
     setFindListReady(true);
   };
+  const [attentionLanded, setAttentionLanded] = useState<string | null>(null);
+  const pendingAttention =
+    attentionTarget && attentionLanded !== attentionTarget.token ? attentionTarget : undefined;
+  if (!attentionTarget && attentionLanded !== null) setAttentionLanded(null);
+  const attentionRow = pendingAttention ? linkedEntry : undefined;
+  const attentionIndex = attentionRow
+    ? rows.findIndex(
+        (row) =>
+          row.id === attentionRow.id ||
+          (row.kind === "work" &&
+            row.groupedEntries.some(
+              (entry) => attentionRow.kind === "work" && entry.id === attentionRow.entry.id,
+            )),
+      )
+    : -1;
+  const attentionInFooter =
+    pendingAttention?.kind === "request" ||
+    (pendingAttention?.kind === "approval" &&
+      unmatchedPendingApprovals.some(
+        (approval) => approval.requestId === pendingAttention.requestId,
+      ));
+  const onAttentionJump = useStableCallback((token: string, index: number, inFooter: boolean) => {
+    const list = listRef.current;
+    if (!list) return;
+    if (index >= 0) {
+      navigateTimeline();
+      void list.scrollToIndex({
+        index,
+        animated: false,
+        viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+      });
+    } else if (inFooter) {
+      void list.scrollToEnd({ animated: false });
+    } else {
+      return;
+    }
+    setAttentionLanded(token);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- positions the virtual list at the linked item after the requested thread's rows load
+  useEffect(() => {
+    if (!pendingAttention || !findListReady || restoringThreadPosition) return;
+    onAttentionJump(pendingAttention.token, attentionIndex, attentionInFooter);
+  }, [
+    pendingAttention,
+    findListReady,
+    restoringThreadPosition,
+    attentionIndex,
+    attentionInFooter,
+    onAttentionJump,
+  ]);
   const [minimapHasPersistentGutter, setMinimapHasPersistentGutter] = useState(false);
   // Every full-screen viewer reports false when it unmounts, so a row that leaves the list
   // while full screen releases its pin too.

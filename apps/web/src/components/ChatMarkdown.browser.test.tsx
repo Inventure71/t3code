@@ -14,6 +14,8 @@ import { useRightPanelStore } from "../rightPanelStore";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
 import { markdownTree } from "../markdown/wordsHast";
+import { prefetchCompletedGlossReply } from "../markdown/formatterPresentation";
+import { useFormatterSettings } from "../customAppearancePreferences";
 
 const { workspaceSearch, filesystemMetadata } = vi.hoisted(() => ({
   workspaceSearch: vi.fn(),
@@ -21,6 +23,7 @@ const { workspaceSearch, filesystemMetadata } = vi.hoisted(() => ({
 }));
 const parsedSources = vi.hoisted(() => [] as string[]);
 const nativeFileDrag = vi.hoisted(() => ({ enabled: false }));
+vi.mock(import("../customMacFrontend"), () => ({ isCustomMacFrontend: true }));
 vi.mock(import("../useNativeFileDrag"), async (original) => {
   const actual = await original();
   return {
@@ -483,6 +486,264 @@ function buttonsLabelled(container: HTMLElement, label: string) {
 }
 
 const USER_MESSAGE = { userMessage: true };
+
+it("colors and emphasizes completed prose without annotating links, code, or streaming replies", async () => {
+  setup();
+  const text =
+    "The migration succeeded. Keep `git status` and [release notes](https://example.com) intact.";
+  function Message({ streaming }: { streaming: boolean }) {
+    const [, setFormatter] = useFormatterSettings();
+    return (
+      <>
+        <button type="button" onClick={() => setFormatter("off")}>
+          Turn formatter off
+        </button>
+        <button type="button" onClick={() => setFormatter("highlights")}>
+          Use highlights
+        </button>
+        <button type="button" onClick={() => setFormatter("colors")}>
+          Use text colors
+        </button>
+        <ChatMarkdown text={text} cwd={undefined} formatterPresentation isStreaming={streaming} />
+      </>
+    );
+  }
+  using _formatter = {
+    [Symbol.dispose]: () => {
+      window.localStorage.removeItem("t3code:custom-formatter");
+    },
+  };
+  const reply = Promise.withResolvers<Response>();
+  const analyze = vi.fn((_options: RequestInit | undefined) => reply.promise);
+  const originalFetch = window.fetch;
+  using _fetch = vi.spyOn(window, "fetch").mockImplementation(async (resource, options) => {
+    if (resource === "/gloss-config.json") return Response.json({ token: "a".repeat(64) });
+    if (resource === "http://127.0.0.1:46252/v1/format") return analyze(options);
+    return originalFetch(resource, options);
+  });
+  await using screen = await render(<Message streaming />);
+  expect(analyze).not.toHaveBeenCalled();
+
+  await screen.rerender(<Message streaming={false} />);
+  await expect.poll(() => analyze.mock.calls.length).toBe(1);
+  const calls = analyze.mock.calls;
+  const request = JSON.parse(String(calls[0]?.[0]?.body));
+  expect(request).toMatchObject({ model: "latest", offsets: "utf16", returns: ["labels"] });
+  expect(new Headers(calls[0]?.[0]?.headers).get("Gloss-Client")).toBe("t3-ui");
+  expect(request.text).toBe(text);
+  expect(request.style.settings.authorMarkdown).toBe("keep");
+  const start = request.text.indexOf("succeeded");
+  const word = screen.getByText("succeeded", { exact: true });
+  await expect.element(word).not.toBeInTheDocument();
+
+  // The same mounted message is recolored as soon as the deferred request resolves.
+  reply.resolve(
+    Response.json({
+      offsets: "utf16",
+      labels: {
+        spans: [
+          { start, end: start + 9, label: "good", color: "green" },
+          { start, end: start + 9, label: "emphasis", format: "bold" },
+          ...["git status", "release notes"].map((protectedText) => ({
+            start: text.indexOf(protectedText),
+            end: text.indexOf(protectedText) + protectedText.length,
+            label: "bad",
+            color: "red",
+          })),
+        ],
+      },
+    }),
+  );
+  await expect.element(word).toHaveAttribute("data-gloss-color", "green");
+  await expect.element(word).toHaveAttribute("data-gloss-emphasis");
+  await expect.element(word).not.toHaveAttribute("data-gloss-highlight");
+  await expect
+    .element(screen.getByRole("link", { name: "release notes" }))
+    .toHaveAttribute("href", "https://example.com");
+  expect(screen.container.querySelector("code [data-gloss-color]")).toBeNull();
+  expect(screen.container.querySelector("a [data-gloss-color]")).toBeNull();
+
+  await screen.getByRole("button", { name: "Use highlights" }).click();
+  await expect.element(word).toHaveAttribute("data-gloss-highlight");
+  expect(analyze).toHaveBeenCalledTimes(1);
+  await screen.getByRole("button", { name: "Turn formatter off" }).click();
+  await expect.element(word).not.toBeInTheDocument();
+  await expect.element(screen.getByText("git status", { exact: true })).toBeVisible();
+});
+
+it("paints prefetched UTF-16 labels on the correct words without another request", async () => {
+  setup();
+  const text =
+    "🧪 Shipping moved to December 15. Keep `git status` and [release notes](https://example.com) intact.";
+  const analyze = vi.fn((options: RequestInit | undefined) => {
+    const { text: source, offsets } = JSON.parse(String(options?.body)) as {
+      text: string;
+      offsets: string;
+    };
+    expect(offsets).toBe("utf16");
+    expect(source).toBe(text);
+    const start = source.indexOf("December 15");
+    return Response.json({
+      offsets: "utf16",
+      labels: {
+        spans: [{ start, end: start + "December 15".length, label: "date", color: "purple" }],
+      },
+    });
+  });
+  const originalFetch = window.fetch;
+  using _fetch = vi.spyOn(window, "fetch").mockImplementation(async (resource, options) => {
+    if (resource === "/gloss-config.json") return Response.json({ token: "a".repeat(64) });
+    if (resource === "http://127.0.0.1:46252/v1/format") return analyze(options);
+    return originalFetch(resource, options);
+  });
+  const warm = prefetchCompletedGlossReply(text, "backfill");
+  await expect(warm?.result).resolves.toHaveLength(1);
+  await using screen = await renderText(text, { formatterPresentation: true });
+  await expect
+    .element(screen.getByText("December 15", { exact: true }))
+    .toHaveAttribute("data-gloss-color", "purple");
+  await expect
+    .element(screen.getByRole("link", { name: "release notes" }))
+    .toHaveAttribute("href", "https://example.com");
+  expect(screen.container.textContent).toContain(
+    "🧪 Shipping moved to December 15. Keep git status and release notes intact.",
+  );
+  expect(analyze).toHaveBeenCalledTimes(1);
+});
+
+it("sends a raw user Markdown message and keeps label offsets after Markdown syntax", async () => {
+  setup();
+  const text = [
+    "# Release",
+    "",
+    "- 🧪 Amy &amp; Leo ran **all** checks.",
+    "- [Check](https://example.com/Check) / Check passed.",
+    "",
+    "> Pending right now!\\*",
+    "> Wait until Friday.",
+    "",
+    "```txt",
+    "Friday",
+    "```",
+    "",
+  ].join("\n");
+  const originalFetch = window.fetch;
+  using _fetch = vi.spyOn(window, "fetch").mockImplementation(async (resource, options) => {
+    if (resource === "/gloss-config.json") return Response.json({ token: "a".repeat(64) });
+    if (resource !== "http://127.0.0.1:46252/v1/format") return originalFetch(resource, options);
+    expect(JSON.parse(String(options?.body)).text).toBe(text);
+    return Response.json({
+      offsets: "utf16",
+      labels: {
+        spans: [
+          { start: text.indexOf("Amy"), end: text.indexOf(" ran"), label: "person", color: "blue" },
+          {
+            start: text.indexOf("Check passed"),
+            end: text.indexOf("Check passed") + "Check passed".length,
+            label: "good",
+            color: "green",
+          },
+          {
+            start: text.indexOf("Friday"),
+            end: text.indexOf("Friday") + 6,
+            label: "date",
+            color: "purple",
+          },
+        ],
+      },
+    });
+  });
+  await using screen = await renderText(text, {
+    formatterPresentation: true,
+    extensions: USER_MESSAGE,
+    parseRawHtml: false,
+    lineBreaks: true,
+  });
+  await expect
+    .element(screen.getByText("Amy & Leo", { exact: true }))
+    .toHaveAttribute("data-gloss-color", "blue");
+  await expect
+    .element(screen.getByText("Check passed", { exact: true }))
+    .toHaveAttribute("data-gloss-color", "green");
+  await expect
+    .element(screen.getByRole("link", { name: "Check" }))
+    .toHaveAttribute("href", "https://example.com/Check");
+  expect(screen.container.querySelector("blockquote [data-gloss-color]")?.textContent).toBe(
+    "Friday",
+  );
+  expect(screen.container.querySelector("pre [data-gloss-color]")).toBeNull();
+});
+
+it("paints Gloss spans inside headings, tables, and authored emphasis at the correct occurrence", async () => {
+  setup();
+  const text = [
+    "# 🧪 The export failed on December 15",
+    "",
+    "The retry **succeeded**. The rollout is *still tentative*.",
+    "",
+    "| Status | Date |",
+    "| --- | --- |",
+    "| Ready | December 15 |",
+    "| Ready | [December 15](https://example.com) |",
+    "",
+    "The note includes `December 15` without changes.",
+  ].join("\n");
+  const headingDate = text.indexOf("December 15");
+  const tableDate = text.indexOf("December 15", headingDate + 1);
+  const linkDate = text.indexOf("December 15", tableDate + 1);
+  const codeDate = text.indexOf("December 15", linkDate + 1);
+  const mark = (needle: string, label: string, color: string, start = text.indexOf(needle)) => ({
+    start,
+    end: start + needle.length,
+    label,
+    color,
+  });
+  const spans = [
+    mark("failed", "bad", "red"),
+    mark("succeeded", "good", "green"),
+    {
+      start: text.indexOf("succeeded"),
+      end: text.indexOf("succeeded") + 9,
+      label: "emphasis",
+      format: "bold",
+    },
+    mark("still tentative", "unsure", "yellow"),
+    mark("December 15", "date", "orange", tableDate),
+    mark("December 15", "date", "purple", headingDate),
+    mark("December 15", "date", "red", linkDate),
+    mark("December 15", "date", "red", codeDate),
+  ];
+  const originalFetch = window.fetch;
+  using _fetch = vi.spyOn(window, "fetch").mockImplementation(async (resource, options) => {
+    if (resource === "/gloss-config.json") return Response.json({ token: "a".repeat(64) });
+    if (resource !== "http://127.0.0.1:46252/v1/format") return originalFetch(resource, options);
+    expect(JSON.parse(String(options?.body)).text).toBe(text);
+    return Response.json({ offsets: "utf16", labels: { spans } });
+  });
+
+  await using screen = await renderText(text, { formatterPresentation: true });
+  const heading = screen.getByRole("heading", { name: "🧪 The export failed on December 15" });
+  await expect
+    .element(heading.getByText("failed", { exact: true }))
+    .toHaveAttribute("data-gloss-color", "red");
+  await expect
+    .element(heading.getByText("December 15", { exact: true }))
+    .toHaveAttribute("data-gloss-color", "purple");
+  const dateCell = screen.getByRole("cell", { name: "December 15" }).first();
+  await expect
+    .element(dateCell.getByText("December 15", { exact: true }))
+    .toHaveAttribute("data-gloss-color", "orange");
+  const succeeded = screen.getByText("succeeded", { exact: true });
+  await expect.element(succeeded).toHaveAttribute("data-gloss-color", "green");
+  expect(succeeded.element().closest("strong")).not.toBeNull();
+  expect(succeeded.element()).not.toHaveAttribute("data-gloss-emphasis");
+  const tentative = screen.getByText("still tentative", { exact: true });
+  await expect.element(tentative).toHaveAttribute("data-gloss-color", "yellow");
+  expect(tentative.element().closest("em")).not.toBeNull();
+  expect(
+    screen.container.querySelector("a [data-gloss-color], code [data-gloss-color]"),
+  ).toBeNull();
+});
 
 it("loads a host image through the page's own route when there is no environment", async () => {
   setup();

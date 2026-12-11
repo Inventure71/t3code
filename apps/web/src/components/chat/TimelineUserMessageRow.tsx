@@ -1240,6 +1240,12 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                 <CollapsibleUserMessageBody
                   text={body.text}
                   quotes={body.quotes}
+                  formatterPresentation={
+                    !row.projectedItem ||
+                    row.projectedItem.item.status === "completed" ||
+                    row.message.inputIntent === "steer" ||
+                    row.message.inputIntent === "promoted_queued_to_steer"
+                  }
                   renderContextReference={renderContextReference}
                   skills={ctx.skills}
                   markdownCwd={ctx.markdownCwd}
@@ -1352,6 +1358,7 @@ const COLLAPSED_USER_MESSAGE_FADE_MASK = `linear-gradient(to bottom, black calc(
 const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(props: {
   text: string;
   quotes: ReturnType<typeof splitUserMessageFileQuotes>["quotes"];
+  formatterPresentation: boolean;
   renderContextReference: (reference: ChatMarkdownContextReference) => ReactNode;
   skills: ReadonlyArray<ServerProviderSkill>;
   markdownCwd: string | undefined;
@@ -1394,6 +1401,7 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
           >
             <UserMessageBody
               text={props.text}
+              formatterPresentation={props.formatterPresentation}
               renderContextReference={props.renderContextReference}
               skills={props.skills}
               markdownCwd={props.markdownCwd}
@@ -1431,6 +1439,7 @@ const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true, leadingWh
 
 const UserMessageBody = memo(function UserMessageBody(props: {
   text: string;
+  formatterPresentation?: boolean;
   renderContextReference?: (reference: ChatMarkdownContextReference) => ReactNode;
   skills: ReadonlyArray<ServerProviderSkill>;
   markdownCwd: string | undefined;
@@ -1442,6 +1451,7 @@ const UserMessageBody = memo(function UserMessageBody(props: {
   return (
     <ChatMarkdown
       text={props.text}
+      formatterPresentation={props.formatterPresentation === true}
       cwd={props.markdownCwd}
       threadRef={ctx.threadRef ?? undefined}
       skills={props.skills}

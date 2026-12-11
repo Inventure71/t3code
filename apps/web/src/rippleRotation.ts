@@ -1,0 +1,88 @@
+export const RIPPLE_SCENES = [
+  "aurora",
+  "clouds",
+  "sea",
+  "shore",
+  "breakwater",
+  "line",
+  "embers",
+  "rain",
+  "magnetic-dust",
+  "bioluminescent-tide",
+  "lava-lamp",
+] as const;
+
+export type RippleSceneId = (typeof RIPPLE_SCENES)[number];
+
+function shuffledScenes(seed: number) {
+  // macOS awk uses BSD random(), initialized with 31 Park–Miller values.
+  const state = new Uint32Array(31);
+  state[0] = seed;
+  for (let index = 1; index < state.length; index++) {
+    state[index] = (16_807 * state[index - 1]!) % 2_147_483_647;
+  }
+  let front = 3;
+  let rear = 0;
+  const random = () => {
+    const value = (state[front]! + state[rear]!) >>> 0;
+    state[front] = value;
+    front = (front + 1) % state.length;
+    rear = (rear + 1) % state.length;
+    return (value >>> 1) / 2_147_483_648;
+  };
+  for (let index = 0; index < 310; index++) random();
+  const order = [...RIPPLE_SCENES];
+  for (let index = order.length - 1; index > 0; index--) {
+    const swap = Math.floor(random() * (index + 1));
+    [order[index], order[swap]] = [order[swap]!, order[index]!];
+  }
+  return order;
+}
+
+const DAILY_SCENE_SLOTS = 8;
+const DAY_MS = 86_400_000;
+
+export function rippleDailyOrder(day: number) {
+  const year = Math.floor(day / 10_000);
+  const month = Math.floor(day / 100) % 100;
+  const dayNumber = Date.UTC(year, month - 1, day % 100) / DAY_MS;
+  const start = dayNumber * DAILY_SCENE_SLOTS;
+  const length = RIPPLE_SCENES.length;
+  let block = Math.floor(start / length);
+  let order = rotationBlock(block);
+
+  return Array.from({ length: DAILY_SCENE_SLOTS }, (_, slot) => {
+    const nextBlock = Math.floor((start + slot) / length);
+    if (nextBlock !== block) {
+      block = nextBlock;
+      order = rotationBlock(block);
+    }
+    return order[(start + slot) % length]!;
+  });
+}
+
+function rotationBlock(block: number) {
+  const order = shuffledScenes(block + 1);
+  // Swapping the first two leaves the previous block's final scene predictable.
+  if (order[0] === shuffledScenes(block).at(-1)) [order[0], order[1]] = [order[1]!, order[0]!];
+  return order;
+}
+
+export function rippleSlot(now: Date, switchMinutes: readonly number[]) {
+  const minute = now.getHours() * 60 + now.getMinutes();
+  const slot = switchMinutes.findLastIndex((start) => minute >= start);
+  const sceneDay = new Date(now);
+  if (slot < 0) sceneDay.setDate(sceneDay.getDate() - 1);
+  const day =
+    sceneDay.getFullYear() * 10_000 + (sceneDay.getMonth() + 1) * 100 + sceneDay.getDate();
+  const next = new Date(now);
+  const upcoming = switchMinutes[slot + 1] ?? switchMinutes[0]! + 1440;
+  next.setHours(Math.floor(upcoming / 60), upcoming % 60, 0, 0);
+  const activeSlot = slot < 0 ? switchMinutes.length - 1 : slot;
+  return {
+    day,
+    slot: activeSlot,
+    key: day * 1440 + switchMinutes[activeSlot]!,
+    refreshInMs: next.getTime() - now.getTime(),
+  };
+}

@@ -8,22 +8,33 @@ import { localEnvironmentIdAtom } from "./state/primaryEnvironment";
 import { themeServerEnvironmentThemesAtom } from "./state/server";
 import { environmentSession } from "./state/session";
 import { getCustomThemes } from "./themePalette";
+import { isCustomMacFrontend } from "./customMacFrontend";
+import { RIPPLE_LIVE_THEME_ID } from "./rippleThemes";
 
 const THEME_BACKGROUND_VARIABLE = "--theme-background-image";
 const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000];
-
 // The editor's draft preview replaces the root's theme id, so retries track this instead.
 let appliedThemeId: string | undefined;
 let shownKey: string | null = null;
 let loading: AbortController | null = null;
 let objectUrl: string | null = null;
+const rippleLiveListeners = new Set<() => void>();
 
-function show(nextUrl: string | null): void {
+export function isRippleLiveSelected(): boolean {
+  return isCustomMacFrontend && appliedThemeId === RIPPLE_LIVE_THEME_ID;
+}
+
+export function subscribeToRippleLive(listener: () => void): () => void {
+  rippleLiveListeners.add(listener);
+  return () => rippleLiveListeners.delete(listener);
+}
+
+function show(nextUrl: string | null, ownsUrl = false): void {
   const root = document.documentElement;
   if (nextUrl === null) root.style.removeProperty(THEME_BACKGROUND_VARIABLE);
   else root.style.setProperty(THEME_BACKGROUND_VARIABLE, `url("${nextUrl}")`);
   if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
-  objectUrl = nextUrl;
+  objectUrl = ownsUrl ? nextUrl : null;
 }
 
 async function loadBackground(
@@ -57,11 +68,14 @@ async function loadBackground(
  */
 export function applyThemeBackground(themeId: string | undefined): void {
   if (typeof document === "undefined") return;
+  const wasLive = isRippleLiveSelected();
   appliedThemeId = themeId;
+  const live = isRippleLiveSelected();
+  if (live !== wasLive) for (const listener of rippleLiveListeners) listener();
   const environmentId = appAtomRegistry.get(localEnvironmentIdAtom);
   // A saved theme wins its id over a published one, so the published image is not its.
   const revision =
-    themeId === undefined || getCustomThemes().some((theme) => theme.id === themeId)
+    live || themeId === undefined || getCustomThemes().some((theme) => theme.id === themeId)
       ? undefined
       : appAtomRegistry.get(themeServerEnvironmentThemesAtom)?.find((theme) => theme.id === themeId)
           ?.background;
@@ -101,7 +115,7 @@ export function applyThemeBackground(themeId: string | undefined): void {
       if (url === null) failed();
       else {
         loading = null;
-        show(url);
+        show(url, true);
       }
     }, failed);
   };

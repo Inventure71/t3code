@@ -1,0 +1,112 @@
+import { expect, it, vi } from "vite-plus/test";
+
+import { fakeTimers } from "../../test/render";
+import { startRippleLive } from "./background";
+import type { RipplePointerMode } from "../customAppearancePreferences";
+import type { RipplePointer } from "./scenes/types";
+
+const click = vi.hoisted(() => vi.fn());
+const sample = vi.hoisted(() =>
+  vi.fn((_time: number, _pointer?: RipplePointer) => new Uint8Array(0)),
+);
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- Provides deterministic time for the canvas renderer.
+vi.mock(import("./scene"), () => ({
+  createRippleScene: (id) => ({
+    id,
+    click,
+    sample,
+    palette: new Float32Array(9),
+    type() {},
+    select() {},
+    resize() {},
+    pause() {},
+  }),
+}));
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- Runs the background renderer with the fixture theme.
+vi.mock(import("./renderer"), () => ({
+  createGlyphAtlas: () => document.createElement("canvas"),
+  createRenderer: () => ({ draw() {}, dispose() {} }),
+}));
+
+it("passes only the allowed pointer input to the scene and never invents a click", () => {
+  using _timers = fakeTimers();
+  const workspace = document.createElement("div");
+  workspace.innerHTML = '<div style="width: 320px; height: 220px"><canvas></canvas></div>';
+  document.body.append(workspace);
+  const canvas = workspace.querySelector("canvas")!;
+  Object.defineProperty(canvas, "getContext", {
+    value: () => ({ getExtension: () => null }),
+  });
+  const box = canvas.parentElement!.getBoundingClientRect();
+  const key = "t3code:ripple-live-reactive";
+  const previous = localStorage.getItem(key);
+
+  function choose(mode: RipplePointerMode) {
+    localStorage.setItem(key, JSON.stringify(mode));
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+  }
+
+  function pointer(type: string, x: number, buttons: number) {
+    workspace.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        isPrimary: true,
+        pointerType: "mouse",
+        clientX: box.left + x,
+        clientY: box.top + 60,
+        button: type === "pointermove" ? -1 : 0,
+        buttons,
+      }),
+    );
+  }
+
+  const pointerSeen = () => {
+    const pointer = sample.mock.lastCall?.[1];
+    return pointer && { present: pointer.present, pressed: pointer.pressed, x: pointer.x };
+  };
+
+  choose("click-drag");
+  const stop = startRippleLive(canvas);
+  try {
+    expect(stop).toBeTypeOf("function");
+    pointer("pointermove", 25, 0);
+    vi.advanceTimersByTime(140);
+    expect(pointerSeen()).toMatchObject({ present: false });
+    expect(click).not.toHaveBeenCalled();
+
+    pointer("pointerdown", 25, 1);
+    pointer("pointerup", 25, 0);
+    vi.advanceTimersByTime(140);
+    expect(click).toHaveBeenCalledExactlyOnceWith(25, 60);
+
+    pointer("pointerdown", 25, 1);
+    vi.advanceTimersByTime(140);
+    pointer("pointermove", 85, 1);
+    vi.advanceTimersByTime(140);
+    expect(pointerSeen()).toEqual({ present: true, pressed: true, x: 85 });
+
+    pointer("pointerup", 85, 0);
+    pointer("pointermove", 40, 0);
+    vi.advanceTimersByTime(140);
+    expect(pointerSeen()).toMatchObject({ present: false });
+    vi.advanceTimersByTime(12_000);
+    expect(click).toHaveBeenCalledTimes(2);
+
+    choose("off");
+    pointer("pointerdown", 25, 1);
+    pointer("pointermove", 85, 1);
+    vi.advanceTimersByTime(140);
+    expect(click).toHaveBeenCalledTimes(2);
+    expect(pointerSeen()).toMatchObject({ present: false });
+
+    choose("hover-click-drag");
+    pointer("pointermove", 25, 0);
+    vi.advanceTimersByTime(140);
+    expect(pointerSeen()).toEqual({ present: true, pressed: false, x: 25 });
+  } finally {
+    stop?.();
+    workspace.remove();
+    if (previous !== null) localStorage.setItem(key, previous);
+    else localStorage.removeItem(key);
+  }
+});

@@ -4,7 +4,7 @@ import { contextMenuSourceOf } from "../../contextMenuSource";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
-import { T, useGT, useMessages, plural, part } from "gt-react";
+import { useGT, useMessages, plural, part } from "gt-react";
 import { SquarePenIcon, XIcon } from "lucide-react";
 import {
   memo,
@@ -14,7 +14,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, EnvironmentMachineKind, ThreadId } from "@t3tools/contracts";
 import { useShallow } from "zustand/react/shallow";
 import { terminalContextDisplayLabels } from "~/lib/terminalContext";
 import { cn } from "~/lib/utils";
@@ -32,11 +32,16 @@ import {
 import {
   draftPenClassName,
   draftSurfaceClassName,
-  JUMP_HINT_SLOT_CLASS_NAME,
-  JumpHintBadge,
   sidebarCardHeightRem,
+  type SidebarProviderEntry,
 } from "./SidebarThreadRow";
-import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import {
+  SidebarPillProvider,
+  SidebarThreadPill,
+  THREAD_PILL_OUTLINE,
+  THREAD_PILL_PADDING,
+} from "./SidebarThreadPill";
+import { SidebarThreadAction, SidebarThreadTrailing } from "./SidebarThreadTrailing";
 import { resolveSidebarRowLines, type SidebarRowLayout } from "./sidebarRowLayout";
 
 /**
@@ -132,6 +137,13 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   isActive: boolean;
   jumpLabel: string | null;
   cardHeight: string;
+  pillEnvironment?:
+    | {
+        label: string | null;
+        machine: EnvironmentMachineKind;
+        provider: SidebarProviderEntry | undefined;
+      }
+    | undefined;
   onNavigate: (draftId: DraftId) => void;
   onDiscard: (draftId: DraftId) => void;
   onContextMenu: (
@@ -209,6 +221,19 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
     event.stopPropagation();
     onDiscard(draftId);
   };
+  const projectIcon = props.project ? (
+    <ProjectFavicon
+      project={props.project}
+      fallbackProjects={props.projectIconFallbacks}
+      className="size-4 shrink-0"
+    />
+  ) : null;
+  const draftIcon = <SquarePenIcon aria-hidden className={draftPenClassName} />;
+  const discard = (
+    <SidebarThreadAction label={gt`Discard draft`} onClick={handleDiscard}>
+      <XIcon aria-hidden className="size-3.5" />
+    </SidebarThreadAction>
+  );
   return (
     <li className="list-none py-0.5">
       <div
@@ -218,8 +243,11 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         aria-label={accessibility.label}
         aria-current={accessibility.current}
         data-testid="sidebar-draft-row"
+        style={props.pillEnvironment ? { padding: THREAD_PILL_PADDING } : undefined}
         className={cn(
           "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left text-sidebar-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          props.pillEnvironment && THREAD_PILL_OUTLINE,
+          props.pillEnvironment && "before:border before:border-solid before:border-sidebar-border",
           props.isActive
             ? "bg-sidebar-row-active forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
             : draftSurfaceClassName,
@@ -228,58 +256,62 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         onContextMenu={handleContextMenu}
         onKeyDown={handleKeyDown}
       >
-        <div
-          className="relative z-10 h-(--sidebar-card-height) px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)"
-          style={{ "--sidebar-card-height": props.cardHeight } as CSSProperties}
-        >
-          <div className="flex h-5 min-w-0 items-center gap-1.5">
-            <SquarePenIcon aria-hidden className={draftPenClassName} />
-            {props.project ? (
-              <ProjectFavicon
-                project={props.project}
-                fallbackProjects={props.projectIconFallbacks}
-                className="size-4 shrink-0"
+        {props.pillEnvironment ? (
+          <SidebarThreadPill
+            title={
+              <span
+                className="min-w-0 flex-1 overflow-hidden text-sm font-medium text-clip whitespace-nowrap"
+                dir={markdownProseDirection(preview)}
+              >
+                {preview}
+              </span>
+            }
+            trailing={
+              <SidebarThreadTrailing
+                className="ms-auto h-6"
+                alignActionsWithStatus
+                jumpHint={props.jumpLabel}
+                status={projectIcon ?? draftIcon}
+                leadingStatus={projectIcon ? draftIcon : null}
+                actions={discard}
               />
-            ) : null}
-            <span
-              className="min-w-0 flex-1 truncate text-xs font-medium text-secondary-label"
-              dir={props.projectDisplayName ? textDirection(props.projectDisplayName) : undefined}
-            >
-              {props.projectDisplayName}
-            </span>
-            <span
-              className={cn(
-                "ml-auto flex h-5 min-w-5 shrink-0 items-center justify-end",
-                props.jumpLabel && JUMP_HINT_SLOT_CLASS_NAME,
-              )}
-            >
-              <SharedTooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label={gt`Discard draft`}
-                    onClick={handleDiscard}
-                    className="pointer-events-none inline-flex cursor-pointer items-center rounded-md bg-transparent px-1 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-hover/sidebar-row:pointer-events-auto group-hover/sidebar-row:opacity-100"
-                  >
-                    <XIcon className="size-3" />
-                  </button>
-                }
-                label={
-                  <>
-                    <T>Discard draft</T>
-                  </>
-                }
-              />
-              {props.jumpLabel ? <JumpHintBadge label={props.jumpLabel} /> : null}
-            </span>
-          </div>
+            }
+            environmentLabel={props.pillEnvironment.label}
+            environmentMachine={props.pillEnvironment.machine}
+            provider={
+              props.pillEnvironment.provider ? (
+                <SidebarPillProvider provider={props.pillEnvironment.provider} />
+              ) : null
+            }
+          />
+        ) : (
           <div
-            className="mt-0.5 truncate text-start text-sm font-medium text-foreground/90"
-            dir={markdownProseDirection(preview)}
+            className="relative z-10 h-(--sidebar-card-height) px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)"
+            style={{ "--sidebar-card-height": props.cardHeight } as CSSProperties}
           >
-            {preview}
+            <div className="flex h-5 min-w-0 items-center gap-1.5">
+              {draftIcon}
+              {projectIcon}
+              <span
+                className="min-w-0 flex-1 truncate text-xs font-medium text-secondary-label"
+                dir={props.projectDisplayName ? textDirection(props.projectDisplayName) : undefined}
+              >
+                {props.projectDisplayName}
+              </span>
+              <SidebarThreadTrailing
+                className="h-5 min-w-5"
+                jumpHint={props.jumpLabel}
+                actions={discard}
+              />
+            </div>
+            <div
+              className="mt-0.5 truncate text-start text-sm font-medium text-foreground/90"
+              dir={markdownProseDirection(preview)}
+            >
+              {preview}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </li>
   );
@@ -349,6 +381,13 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
   projectDisplayNameByKey: ReadonlyMap<string, string>;
   routeDraftId: string | null;
   layout: SidebarRowLayout;
+  pillEnvironments?:
+    | {
+        labels: ReadonlyMap<EnvironmentId, string>;
+        machines: ReadonlyMap<EnvironmentId, EnvironmentMachineKind>;
+        providers: ReadonlyMap<string, ReadonlyMap<string, SidebarProviderEntry>>;
+      }
+    | undefined;
   onNavigateToDraft: (draftId: DraftId) => void;
   onDraftContextMenu: (
     draftId: DraftId,
@@ -380,6 +419,10 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
     <>
       {drafts.map(({ composer, draftId, session }) => {
         const projectKey = `${session.environmentId}:${session.projectId}`;
+        const providers = props.pillEnvironments?.providers.get(session.environmentId);
+        const provider = composer?.activeProvider
+          ? providers?.get(composer.activeProvider)
+          : undefined;
         return (
           <SidebarDraftRow
             key={draftId}
@@ -394,6 +437,15 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
             isActive={draftId === props.routeDraftId}
             jumpLabel={props.jumpLabelByDraftId?.get(draftId) ?? null}
             cardHeight={cardHeight}
+            pillEnvironment={
+              props.pillEnvironments
+                ? {
+                    label: props.pillEnvironments.labels.get(session.environmentId) ?? null,
+                    machine: props.pillEnvironments.machines.get(session.environmentId) ?? "server",
+                    provider,
+                  }
+                : undefined
+            }
             onNavigate={props.onNavigateToDraft}
             onDiscard={discardComposerDraft}
             onContextMenu={props.onDraftContextMenu}

@@ -21,14 +21,17 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
+  TurnItemId,
+  type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2PendingRuntimeRequestSummary,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
+import { createGlossReplyObserver, recentGlossReplies } from "../markdown/glossReplies";
 import { resolveBackgroundThreadRequest } from "../components/backgroundThreadAnnouncement";
 import { desktopLocalConnectionId } from "../connection/desktopLocal";
 import { makeThreadProjectionFixture } from "../test-fixtures";
@@ -419,4 +422,61 @@ describe("createRunningThreadKeepAliveAtom", () => {
       requestId: "req-input",
     });
   });
+});
+
+it("queues each newly completed reply while a following run is still streaming", () => {
+  const format = vi.fn();
+  const observe = createGlossReplyObserver(format);
+  const threadId = ThreadId.make("background");
+  const reply = (ordinal: number, streaming: boolean): OrchestrationV2ProjectedTurnItem => {
+    const id = TurnItemId.make(`assistant-${ordinal}`);
+    return {
+      position: ordinal,
+      visibility: "local",
+      sourceThreadId: threadId,
+      sourceItemId: id,
+      item: {
+        id,
+        threadId,
+        runId: RunId.make(`run-${ordinal}`),
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal,
+        status: streaming ? "running" : "completed",
+        title: null,
+        startedAt: NOW,
+        completedAt: streaming ? null : NOW,
+        updatedAt: NOW,
+        type: "assistant_message",
+        messageId: MessageId.make(`message-${ordinal}`),
+        text: `Reply ${ordinal}`,
+        streaming,
+      },
+    };
+  };
+  observe([reply(3, false), reply(4, true)]);
+  observe([reply(2, false), reply(3, false), reply(4, false), reply(5, true)]);
+  expect(format.mock.calls).toEqual([["Reply 4"]]);
+
+  observe([reply(2, false), reply(3, false), reply(4, false), reply(5, false), reply(6, false)]);
+  expect(format.mock.calls).toEqual([["Reply 4"], ["Reply 5"], ["Reply 6"]]);
+
+  const backlog = recentGlossReplies([
+    ...Array.from({ length: 11 }, (_, i) => reply(i + 1, false)),
+    reply(12, true),
+    { ...reply(13, false), visibility: "inherited" },
+  ]);
+  expect(backlog.map(({ text }) => text)).toEqual([
+    "Reply 11",
+    "Reply 10",
+    "Reply 9",
+    "Reply 8",
+    "Reply 7",
+    "Reply 6",
+    "Reply 5",
+    "Reply 4",
+  ]);
 });

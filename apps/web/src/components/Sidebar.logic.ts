@@ -233,6 +233,10 @@ export type SidebarListItem =
       readonly group?: string;
       /** A member of a collapsed group. It keeps its place in the order and draws no row. */
       readonly hidden?: true;
+      /** A member actually rendered in Working. Its Active slot still participates in group moves. */
+      readonly detached?: true;
+      /** Working can mirror the open row when an attention link reveals its home. */
+      readonly mirror?: true;
     }
   | {
       /** A thread group's heading. Its members follow it. */
@@ -245,7 +249,12 @@ export type SidebarListItem =
   | { readonly kind: "marker"; readonly marker: SidebarListMarker };
 
 export function sidebarListItemId(item: SidebarListItem): string {
-  return item.kind === "marker" ? sidebarMarkerId(item.marker) : item.key;
+  if (item.kind === "marker") return sidebarMarkerId(item.marker);
+  if (item.kind === "thread") {
+    if (item.detached) return `group-place:${item.key}`;
+    if (item.mirror) return `working-place:${item.key}`;
+  }
+  return item.key;
 }
 
 function sectionAtSidebarSlot(items: readonly SidebarListItem[], index: number): SidebarSection {
@@ -303,7 +312,8 @@ export function resolveSidebarDropTarget(
   const overIndex = items.findIndex((item) => sidebarListItemId(item) === overId);
   const active = items[activeIndex];
   const over = items[overIndex];
-  if (!active || !over || active.kind === "marker") return null;
+  if (!active || !over || active.kind === "marker" || (active.kind === "thread" && active.mirror))
+    return null;
   let end = activeIndex + 1;
   if (active.kind === "group") while (inGroup(items[end], active.group)) end += 1;
   const block = items.slice(activeIndex, end);
@@ -400,7 +410,9 @@ export function resolveSidebarDropTarget(
     if (item.kind === "group") first += 1;
     const member = moved[first];
     // A heading that lost its only member to this drag has no unit.
-    return inGroup(member, item.group!) ? sidebarListItemId(member!) : lead(index + step, step);
+    return member?.kind === "thread" && inGroup(member, item.group!)
+      ? member.key
+      : lead(index + step, step);
   };
   const joins = active.kind === "thread" && group !== null;
   const next = items[activeIndex + 1];
@@ -408,9 +420,10 @@ export function resolveSidebarDropTarget(
     active.kind === "thread" &&
     active.group !== undefined &&
     items[activeIndex - 1]?.kind === "group" &&
+    next?.kind === "thread" &&
     inGroup(next, active.group) &&
     !(group === active.group && before?.kind === "group")
-      ? sidebarListItemId(next!)
+      ? next.key
       : undefined;
   let top = at;
   if (joins) while (inGroup(moved[top - 1], group)) top -= 1;
@@ -429,8 +442,8 @@ export function resolveSidebarDropTarget(
             before:
               joins && before?.kind === "thread" ? before.key : lead(at - (joins ? 2 : 1), -1),
             after: joins
-              ? inGroup(after, group)
-                ? sidebarListItemId(after!)
+              ? after?.kind === "thread" && inGroup(after, group)
+                ? after.key
                 : null
               : lead(at + block.length, 1),
           },

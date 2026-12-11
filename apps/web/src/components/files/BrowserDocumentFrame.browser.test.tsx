@@ -10,9 +10,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
+import { applyThemeBackground } from "~/themeBackground";
 
 import { HtmlRenderDialog } from "../chat/HtmlRenderDialog";
+import { HtmlRenderFrame } from "../chat/HtmlRenderFrame";
 import { BrowserDocumentFrame, HtmlRenderDocument } from "./BrowserDocumentFrame";
 
 const links = vi.hoisted(() => ({
@@ -34,6 +36,16 @@ vi.mock(import("~/state/server"), async (original) => {
   ]);
   return { ...actual, primaryServerKeybindingsAtom: Atom.make(keybindings) };
 });
+
+const previewAsset = vi.hoisted(() => ({ url: "" }));
+vi.mock(import("~/customMacFrontend"), () => ({ isCustomMacFrontend: true }));
+vi.mock(import("~/assets/longLivedAssetUrls"), () => ({
+  useLongLivedAssetUrl: () => ({
+    _tag: "Success" as const,
+    url: previewAsset.url,
+    expiresAt: Infinity,
+  }),
+}));
 
 const sizeChanged = (height: number) => ({
   jsonrpc: "2.0",
@@ -79,6 +91,69 @@ describe("HtmlRenderDocument", () => {
 
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  });
+
+  it("tints inline preview paper without fading authored content or reloading the frame", async () => {
+    const html = injectHtmlRenderBootstrap(`<!doctype html><html><body>
+      <button style="background:rgb(18, 60, 33)">Preview control</button>
+      <script>
+        addEventListener("message", function(event) {
+          if (event.data?.type !== "read-preview-colors") return;
+          parent.postMessage({
+            type: "preview-colors",
+            paper: getComputedStyle(document.documentElement).backgroundColor,
+            control: getComputedStyle(document.querySelector("button")).backgroundColor,
+          }, "*");
+        });
+        parent.postMessage("Preview colors ready", "*");
+      </script>
+    </body></html>`);
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const reported = vi.fn();
+    const listener = new AbortController();
+    using _listener = { [Symbol.dispose]: () => listener.abort() };
+    window.addEventListener("message", (event) => reported(event.data), {
+      signal: listener.signal,
+    });
+
+    previewAsset.url = src;
+    applyThemeBackground("ripple-live");
+    using _theme = { [Symbol.dispose]: () => applyThemeBackground(undefined) };
+    await using screen = await render(
+      <HtmlRenderFrame
+        environmentId={EnvironmentId.make("local")}
+        htmlRender={{ attachmentId: "colors", title: "Colors", height: 300 }}
+        threadRef={undefined}
+      />,
+    );
+    await vi.waitFor(() => expect(reported).toHaveBeenCalledWith("Preview colors ready"));
+    const frame = screen.getByTitle("Colors").element() as HTMLIFrameElement;
+    const surface = frame.closest("[data-ripple-preview]")!;
+    expect(getComputedStyle(surface).borderTopLeftRadius).toBe("16px");
+    expect(getComputedStyle(surface).overflow).toBe("hidden");
+    expect(frame.sandbox.contains("allow-same-origin")).toBe(false);
+    const readColors = () => frame.contentWindow?.postMessage({ type: "read-preview-colors" }, "*");
+
+    readColors();
+    await vi.waitFor(() =>
+      expect(reported).toHaveBeenCalledWith({
+        type: "preview-colors",
+        paper: expect.stringMatching(/\/ 0\.86\)/),
+        control: "rgb(18, 60, 33)",
+      }),
+    );
+    await act(() => applyThemeBackground(undefined));
+    readColors();
+    await vi.waitFor(() =>
+      expect(reported).toHaveBeenCalledWith({
+        type: "preview-colors",
+        paper: expect.stringMatching(/^rgb\(/),
+        control: "rgb(18, 60, 33)",
+      }),
+    );
+    expect(screen.getByTitle("Colors").element()).toBe(frame);
+    expect(reported.mock.calls.filter(([data]) => data === "Preview colors ready")).toHaveLength(1);
   });
 
   it("reports the page's first height and ignores messages from other windows", async () => {
