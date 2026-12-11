@@ -329,7 +329,7 @@ it("keeps Active focused on live agents and shows workspace details on hover", a
         title,
         status,
         branch: "feature-agent",
-        worktreePath: "/worktrees/agent-checkout",
+        worktreePath: slug === "ordinary" ? "/other/agent-checkout" : "/worktrees/agent-checkout",
         providerInstanceId: providerId,
         modelSelection: { ...projection.thread.modelSelection, instanceId: providerId },
         lineage: {
@@ -369,6 +369,8 @@ it("keeps Active focused on live agents and shows workspace details on hover", a
     thread: {
       ...projection.thread,
       id: threadId,
+      branch: "feature-agent",
+      worktreePath: "/worktrees/agent-checkout",
       lineage: { rootThreadId: sourceId, parentThreadId: sourceId, relationshipToParent: "fork" },
     },
     subagents: agents.map(({ task }) => task),
@@ -453,12 +455,15 @@ it("keeps Active focused on live agents and shows workspace details on hover", a
       .querySelector("[data-sidebar-pill-details] [data-sidebar-pill-device]")
       ?.getAttribute("aria-label"),
   ).toBe("Linked machine");
-  expect(pill.querySelector("[data-sidebar-pill-checkout]")?.textContent).toContain(
-    "agent-checkout",
-  );
+  const sharedCheckout = pill.querySelector("[data-sidebar-pill-checkout]");
+  expect(sharedCheckout?.querySelector("svg")).not.toBeNull();
+  expect(sharedCheckout?.querySelector(".truncate")).toBeNull();
   expect(pill.textContent).not.toContain("/worktrees/");
   expect(pill.querySelector("[data-lineage-status] .sr-only")?.textContent).toBe("Running");
   const waiting = screen.getByRole("button", { name: /Ordinary question.*Waiting/ }).element();
+  expect(waiting.querySelector("[data-sidebar-pill-checkout] .truncate")?.textContent).toBe(
+    "agent-checkout",
+  );
   expect(waiting.querySelector("[data-lineage-status] .sr-only")?.textContent).toBe("Waiting");
   const approval = screen.getByRole("button", { name: /Approval card.*Needs approval/ }).element();
   expect(approval.querySelector("[data-lineage-status] .sr-only")).toBeNull();
@@ -485,7 +490,10 @@ it("keeps Active focused on live agents and shows workspace details on hover", a
   expect(stoppedOutline.borderTopWidth).toBe("1px");
   expect(stoppedOutline.borderTopColor).not.toBe(activeColor);
   await screen.getByRole("button", { name: "More thread actions" }).click();
-  await page.getByRole("menuitemcheckbox", { name: "Legacy", exact: true }).click();
+  const legacy = page.getByRole("menuitemcheckbox", { name: "Legacy", exact: true });
+  await expect.element(legacy).toBeVisible();
+  expect(legacy.element().querySelector("svg.lucide-history")).not.toBeNull();
+  await legacy.click();
   await expect.element(screen.getByRole("button", { name: /Source Idle/ })).toBeVisible();
   await screen.getByRole("button", { name: /Previous agents/ }).click();
   const finished = screen.getByText("Finished agent", { exact: true });

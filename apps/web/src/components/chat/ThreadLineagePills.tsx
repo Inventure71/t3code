@@ -1,5 +1,5 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { fileDisplayName } from "@t3tools/shared/path";
+import { fileDisplayName, normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import type { OrchestrationV2ThreadShell, EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import {
@@ -70,6 +70,7 @@ export function LineagePillContent({
   environmentId,
   fallbackLabel,
   thread,
+  parentThread,
   title,
   provider,
   status,
@@ -80,6 +81,9 @@ export function LineagePillContent({
   environmentId: EnvironmentId | null;
   fallbackLabel?: string | undefined;
   thread?: OrchestrationV2ThreadShell | null | undefined;
+  parentThread?:
+    | Pick<OrchestrationV2ThreadShell, "projectId" | "worktreePath" | "branch">
+    | undefined;
   title: string;
   provider?: ReactNode;
   status: string | null;
@@ -91,14 +95,30 @@ export function LineagePillContent({
   const m = useMessages();
   const environment = useEnvironment(environmentId);
   const machines = useEnvironmentMachines();
+  const sameWorktree =
+    thread?.worktreePath &&
+    parentThread?.worktreePath &&
+    normalizeProjectPathForComparison(thread.worktreePath) ===
+      normalizeProjectPathForComparison(parentThread.worktreePath);
+  const sameProjectCheckout =
+    thread &&
+    parentThread &&
+    !thread.worktreePath &&
+    !parentThread.worktreePath &&
+    thread.projectId === parentThread.projectId &&
+    thread.branch === parentThread.branch;
   const checkout = thread
     ? thread.worktreePath
       ? {
           kind: "worktree" as const,
           label: gt({ context: "field label" })`Worktree`,
-          name: fileDisplayName(thread.worktreePath),
+          name: sameWorktree ? null : fileDisplayName(thread.worktreePath),
         }
-      : { kind: "checkout" as const, label: gt`Project checkout`, name: thread.branch }
+      : {
+          kind: "checkout" as const,
+          label: gt`Project checkout`,
+          name: sameProjectCheckout ? null : thread.branch,
+        }
     : null;
   if (contextOnly) {
     return <span className="block truncate text-xs text-muted-foreground">{title}</span>;

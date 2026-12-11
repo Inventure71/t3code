@@ -70,6 +70,7 @@ import {
   ChevronDownIcon,
   CornerLeftUpIcon,
   GitForkIcon,
+  HistoryIcon,
   MessagesSquareIcon,
   MoreHorizontalIcon,
   PanelRightIcon,
@@ -1166,6 +1167,7 @@ export function ThreadRelationshipsPanel(props: {
                   : props.environmentId
               }
               thread={childThread}
+              parentThread={currentThread ?? undefined}
               title={threadTitle}
               status={rowStatus}
               request={request}
@@ -1483,8 +1485,12 @@ export function ThreadRelationshipsPanel(props: {
                               setLineageView(checked ? "legacy" : "active")
                             }
                             closeOnClick
+                            indicatorPlacement="end"
                           >
-                            <T>Legacy</T>
+                            <span className="flex items-center gap-2">
+                              <HistoryIcon aria-hidden className="size-3.5 text-muted-foreground" />
+                              <T>Legacy</T>
+                            </span>
                           </MenuCheckboxItem>
                           <MenuItem
                             onClick={() => useRightPanelStore.getState().open(ref, "subagents")}
