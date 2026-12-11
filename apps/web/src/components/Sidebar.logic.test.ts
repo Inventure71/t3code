@@ -630,7 +630,7 @@ describe("Working shelf (beta)", () => {
           });
         for (const working of [[a.id], [a.id, b.id], []]) {
           const result = partition(working);
-          expect(result.activeThreads).toEqual([first, a, b, last]);
+          expect(result.activeThreads).toEqual([a, b, first, last]);
           expect(result.workingThreads.map((thread) => thread.id).sort()).toEqual(working);
           expect(result.activeWorking.size).toBe(working.length);
           expect(new Set(result.searchableThreads).size).toBe(result.searchableThreads.length);
@@ -897,10 +897,16 @@ describe("Working shelf (beta)", () => {
         const listed = grouped.map((item): SidebarListItem =>
           item.kind === "thread" && item.key === "h1" ? { ...item, detached: true } : item,
         );
+        listed.splice(
+          listed.findIndex((item) => item.kind === "thread" && item.key === "a"),
+          0,
+          heading("J"),
+          member("j1", "J"),
+        );
         listed.splice(-2, 0, marker("working-header"), row("h1", "working"));
         expect(resolveSidebarDropTarget(listed, "heading:G", "heading:H")).toMatchObject({
-          activeOrder: ["a", "b", "h1", "g1", "g2", "c"],
-          bounds: { before: "h1", after: "c" },
+          activeOrder: ["h1", "g1", "g2", "j1", "a", "b", "c"],
+          bounds: { before: "h1", after: "j1" },
         });
       });
 

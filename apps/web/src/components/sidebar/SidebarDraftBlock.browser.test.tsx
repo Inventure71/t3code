@@ -44,6 +44,7 @@ const PILL_ENVIRONMENTS = {
 function DraftBlock(props: {
   routeDraftId?: string | null;
   terminalLabels?: ReadonlyMap<string, string>;
+  stockLayout?: boolean;
   projectDisplayNameByKey?: ReadonlyMap<string, string>;
 }) {
   const routeDraftId = props.routeDraftId ?? null;
@@ -59,7 +60,7 @@ function DraftBlock(props: {
       projectDisplayNameByKey={props.projectDisplayNameByKey ?? new Map()}
       routeDraftId={routeDraftId}
       layout={DEFAULT_SIDEBAR_ROW_LAYOUT}
-      pillEnvironments={PILL_ENVIRONMENTS}
+      pillEnvironments={props.stockLayout ? undefined : PILL_ENVIRONMENTS}
       onNavigateToDraft={vi.fn()}
       onDraftContextMenu={vi.fn()}
     />
@@ -157,6 +158,7 @@ it("lays a right-to-left project name out right to left above the draft preview"
   await using screen = await render(
     <ul>
       <DraftBlock
+        stockLayout
         projectDisplayNameByKey={new Map([[`${environmentId}:${projectId}`, projectName]])}
       />
     </ul>,
