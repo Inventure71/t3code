@@ -167,7 +167,8 @@ fi
 stage="$(mktemp -d "$root/.t3/frontend-stage.XXXXXXXX")"
 vp="$root/node_modules/.bin/vp"
 (
-  "$vp" run --filter @t3tools/web --filter @t3tools/client-runtime typecheck
+  (cd apps/web && "$root/node_modules/.bin/effect-tsgo" tsrs --noEmit)
+  (cd packages/client-runtime && "$root/node_modules/.bin/effect-tsgo" tsrs --noEmit)
   "$vp" test run apps/web/src/components/Sidebar.logic.test.ts apps/web/src/themeBackground.test.ts \
     apps/web/src/promptStashStore.test.ts apps/web/src/state/threads.test.ts \
     apps/web/src/markdown/glossQueue.test.ts apps/web/src/reactCompilerCoverage.test.ts
