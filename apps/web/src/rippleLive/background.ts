@@ -1,5 +1,8 @@
 import { readRipplePointerMode, subscribeRipplePointerMode } from "../customAppearancePreferences";
 import {
+  batteryMode,
+  DEFAULT_IDLE_FPS,
+  DEFAULT_IDLE_SECONDS,
   getRippleLiveScene,
   readRippleLiveSettings,
   subscribeToRippleLiveScene,
@@ -20,6 +23,24 @@ const MIN_STAGE_WIDTH = 96;
 let previewCount = 0;
 const backgrounds = new Set<() => void>();
 const PASSIVE_CAPTURE = { passive: true, capture: true } as const;
+
+type Battery = EventTarget & { readonly charging: boolean };
+function watchBattery(onChange: (onBattery: boolean) => void) {
+  const controller = new AbortController();
+  const power = navigator as Navigator & { getBattery?: () => Promise<Battery> };
+  void power
+    .getBattery?.()
+    .then((battery) => {
+      if (controller.signal.aborted) return;
+      const update = () => onChange(!battery.charging);
+      battery.addEventListener("chargingchange", update, { signal: controller.signal });
+      update();
+    })
+    .catch(() => {
+      /* The standard frame rate remains available if the OS withholds battery state. */
+    });
+  return () => controller.abort();
+}
 
 export function startRippleLive(
   canvas: HTMLCanvasElement,
@@ -50,13 +71,26 @@ export function startRippleLive(
   let typingWake: ReturnType<typeof createTypingWake> | undefined;
   let preferences = readRippleLiveSettings();
   let lastInput = performance.now();
+  let idle = false;
+  let onBattery = false;
+  let stopBattery: (() => void) | undefined;
+  function reschedule() {
+    if (!running || timer === undefined) return;
+    clearTimeout(timer);
+    timer = undefined;
+    deadline = performance.now();
+    frame = requestAnimationFrame(tick);
+  }
   function wake() {
     lastInput = performance.now();
+    if (idle) {
+      idle = false;
+      reschedule();
+    }
   }
   function appearance() {
     const intensity = (preferences.intensity ?? 100) / 100;
     layer!.style.setProperty("--ripple-strength", String(intensity));
-    if (preview) wake();
     if (!preview) {
       const color = PALETTES[scene.id];
       workspace!.style.setProperty("--workspace-tint", `rgb(${color.slice(3, 6).join(" ")})`);
@@ -179,7 +213,8 @@ export function startRippleLive(
 
   function tick(now: number) {
     const dt = lastFrame === undefined ? 0 : Math.min(now - lastFrame, FRAME_MS * 2) / 1000;
-    time += dt;
+    // Advance one normal step per idle frame so the scene slows down with the frame rate.
+    time += idle ? Math.min(dt, FRAME_MS / 1000) : dt;
     lastFrame = now;
     if (pointerListeners) trackPointer(dt);
     const typing = typingWake?.sample();
@@ -187,14 +222,17 @@ export function startRippleLive(
       scene.type(typing.x, typing.y, typing.strength);
     paint();
     if (!running) return;
-    const idle = preferences.adaptive && now - lastInput > 5000;
-    const interval = preferences.battery
-      ? idle
-        ? 1000 / 6
-        : 1000 / 12
-      : idle
-        ? 1000 / 10
-        : FRAME_MS;
+    idle =
+      !!preferences.adaptive &&
+      now - lastInput >= (preferences.idleSeconds ?? DEFAULT_IDLE_SECONDS) * 1000;
+    const mode = batteryMode(preferences);
+    const saving = mode === "always" || (mode === "automatic" && onBattery);
+    const rate = idle
+      ? Math.min(preferences.idleFps ?? DEFAULT_IDLE_FPS, saving ? 6 : 20)
+      : saving
+        ? 12
+        : 24;
+    const interval = 1000 / rate;
     deadline = Math.max(deadline + interval, now);
     schedule(performance.now());
   }
@@ -203,6 +241,8 @@ export function startRippleLive(
     if (!running) return;
     running = false;
     clearTimeout(timer);
+    timer = undefined;
+    idle = false;
     cancelAnimationFrame(frame);
     stopPointerInputs();
     syncWorkspaceEffects();
@@ -242,6 +282,17 @@ export function startRippleLive(
   }
 
   function syncWorkspaceEffects() {
+    if (running && batteryMode(preferences) === "automatic") {
+      stopBattery ??= watchBattery((value) => {
+        if (onBattery === value) return;
+        onBattery = value;
+        reschedule();
+      });
+    } else {
+      stopBattery?.();
+      stopBattery = undefined;
+      onBattery = false;
+    }
     if (running && (preview || preferences.typing)) {
       typingWake ??= createTypingWake(workspace!);
     } else {
@@ -251,8 +302,19 @@ export function startRippleLive(
   }
 
   function syncScene() {
-    scene.select(getRippleLiveScene(), time, running);
-    preferences = readRippleLiveSettings();
+    const selected = getRippleLiveScene();
+    const sceneChanged = scene.id !== selected;
+    scene.select(selected, time, running);
+    const next = readRippleLiveSettings();
+    const timingChanged =
+      next.battery !== preferences.battery ||
+      next.adaptive !== preferences.adaptive ||
+      next.idleFps !== preferences.idleFps ||
+      next.idleSeconds !== preferences.idleSeconds;
+    if (preview && (sceneChanged || timingChanged || next.intensity !== preferences.intensity))
+      wake();
+    preferences = next;
+    if (timingChanged) reschedule();
     appearance();
     syncWorkspaceEffects();
     sync();
@@ -359,6 +421,7 @@ export function startRippleLive(
   motion.addEventListener("change", sync);
   workspace.addEventListener("wheel", wake, PASSIVE_CAPTURE);
   workspace.addEventListener("input", wake, PASSIVE_CAPTURE);
+  workspace.addEventListener("keydown", wake, PASSIVE_CAPTURE);
   workspace.addEventListener("pointerdown", wake, PASSIVE_CAPTURE);
   if (preview) {
     previewCount++;
@@ -372,6 +435,7 @@ export function startRippleLive(
     clearTimeout(resizeTimer);
     workspace.removeEventListener("wheel", wake, true);
     workspace.removeEventListener("input", wake, true);
+    workspace.removeEventListener("keydown", wake, true);
     workspace.removeEventListener("pointerdown", wake, true);
     if (!preview) workspace.style.removeProperty("--workspace-tint");
     layer.style.removeProperty("--ripple-strength");

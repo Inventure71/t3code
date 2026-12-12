@@ -23772,7 +23772,6 @@
   "c8c0334c498349e3": "Aperçu de la barre latérale",
   "4b4347a583a51a97": "À traiter",
   "9d35932925b4737b": "Lancer les tests",
-  "ddea7657314722d6": "Masquer les fils inactifs",
   "14ef1ce9afe6d023": "Atténuer Ripple",
   "4d4a3f592c0f96c4": "Masquer les étapes intermédiaires",
   "fa9139bb84de4230": "Mettre en valeur les réponses et la zone de saisie",
@@ -23793,10 +23792,18 @@
   "a67c5bc7c93f6537": "Favori",
   "bc2f1a7b4bfb8d66": "Exclure de la rotation",
   "63762894190ca8c7": "Intensité",
-  "b65e44f86c6dcbef": "Ralentir après cinq secondes d’inactivité.",
   "74a19ef2de7ecd36": "Mouvement adaptatif",
   "42a6cfdfeb036a4c": "Limiter l’animation à 12 images par seconde.",
   "8a2bea1df682031d": "Limite d’utilisation",
   "cd510d9826cff631": "Question",
-  "153dca26049e2574": "Terminé"
+  "153dca26049e2574": "Terminé",
+  "43703c21ff64705f": "Projet actuel",
+  "d82b4d6df11b3c29": "Toutes les tâches actives",
+  "b134c47ed6a681ae": "Filtrer la barre latérale",
+  "08ebab2999917626": "Afficher dans la barre latérale",
+  "f5a8894d663f36f6": "Sur batterie, limiter Ripple à 12 images/s et à 6 au repos.",
+  "6581f43ef340fc6c": "Sur batterie, limiter Ripple à 12 images/s.",
+  "18ac88b7bb6ba54e": "Limiter Ripple à 12 images/s et à 6 au repos.",
+  "e4030fa1f01bd945": "Ralentir après",
+  "9ca5ba09b9aa4fa1": "Fréquence d’images au repos"
 }

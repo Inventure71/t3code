@@ -53,11 +53,61 @@ export function customSidebarLayout(customPreferences: Preferences, boringSideba
   };
 }
 
+const threadKey = (thread: EnvironmentThreadShell) =>
+  scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+const projectKey = (thread: { environmentId: string; projectId: string }) =>
+  thread.environmentId + ":" + thread.projectId;
+
+export function useFocusedSidebar(input: {
+  threads: readonly EnvironmentThreadShell[];
+  enabled: boolean;
+  scope: Preferences["focusScope"];
+  thread: string | null;
+  draft: { environmentId: string; projectId: string } | null;
+  draftId: string | null;
+  visitingRequest: boolean;
+}) {
+  const { threads, enabled, scope, thread, draft, draftId, visitingRequest } = input;
+  const current = enabled && thread ? threads.find((item) => threadKey(item) === thread) : draft;
+  const project = current ? projectKey(current) : null;
+  const [anchor, setAnchor] = useState<{
+    thread: string | null;
+    project: string | null;
+    draftId: string | null;
+  } | null>(null);
+  // Opening Needs you is a detour. Keep the original list until the next regular navigation.
+  const focus = !enabled
+    ? null
+    : anchor && (visitingRequest || (!thread && !draftId))
+      ? anchor
+      : { thread, project, draftId };
+  if (
+    anchor?.thread !== focus?.thread ||
+    anchor?.project !== focus?.project ||
+    anchor?.draftId !== focus?.draftId
+  )
+    setAnchor(focus);
+  if (!focus) return { listedThreads: threads, focusProjects: null, onlyDraft: undefined };
+  const listedThreads = threads.filter((item) => {
+    if (scope === "project") return projectKey(item) === focus.project;
+    if (threadKey(item) === focus.thread) return true;
+    return (
+      scope === "active" && (isThreadWorking(item) || resolveUrgentThreadRequest(item) !== null)
+    );
+  });
+  return {
+    listedThreads,
+    focusProjects: scope === "project" ? new Set(focus.project ? [focus.project] : []) : null,
+    onlyDraft: scope === "thread" ? focus.draftId : undefined,
+  };
+}
+
 export function useCustomSidebarThreads(
   threads: readonly EnvironmentThreadShell[],
   settledThreads: readonly EnvironmentThreadShell[],
   delegatedUnderParent: ReadonlySet<string>,
   customPreferences: Preferences,
+  listedThreads: readonly EnvironmentThreadShell[],
 ) {
   const localVisits = useUiStateStore((state) =>
     isCustomMacFrontend ? state.threadLastVisitedAtById : null,
@@ -110,7 +160,7 @@ export function useCustomSidebarThreads(
     : null;
   const runningCounts = new Map<string, number>();
   if (isCustomMacFrontend && customPreferences.showGroupRunningCounts) {
-    for (const thread of threads) {
+    for (const thread of listedThreads) {
       if (thread.group && thread.archivedAt === null && isThreadWorking(thread)) {
         const id = thread.group.id;
         runningCounts.set(id, (runningCounts.get(id) ?? 0) + 1);
@@ -152,7 +202,8 @@ export function UrgentThreads({
 }) {
   const gt = useGT();
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
-  const id = (entry: AttentionEntry) => JSON.stringify([entry.key, entry.runId, entry.kind]);
+  const id = (entry: AttentionEntry) =>
+    JSON.stringify([entry.key, entry.runId, entry.requestId, entry.kind]);
   const queue = urgentThreads.filter((entry) => !dismissed.has(id(entry)));
   const next = useStableCallback(() => {
     if (!queue.length) return;
@@ -168,13 +219,15 @@ export function UrgentThreads({
   return (
     <section
       aria-label={gt`Needs you`}
-      className="mt-2 rounded-xl border border-border/70 bg-card/60 p-1"
+      className="mt-2 rounded-xl border border-error-foreground/65 bg-error/12 p-1"
       data-thread-selection-safe
     >
       <div className="flex items-center justify-between gap-1 ps-2">
-        <h2 className="flex items-center gap-1.5 text-xs font-medium text-secondary-label">
+        <h2 className="flex items-center gap-2 text-xs font-semibold tracking-wide text-error-foreground uppercase">
           {gt`Needs you`}
-          <span className="rounded-md bg-muted px-1.5 tabular-nums">{queue.length}</span>
+          <span className="rounded-md bg-error-foreground/15 px-1.5 font-bold tabular-nums">
+            {queue.length}
+          </span>
         </h2>
         <Button
           size="icon-sm"
@@ -207,7 +260,11 @@ export function UrgentThreads({
                   ? gt`Failed`
                   : gt`Question`;
           return (
-            <li key={entry.key} className="flex items-center gap-1">
+            <li
+              key={id(entry)}
+              data-needs-you-row=""
+              className="flex items-center gap-1 rounded-lg"
+            >
               <SharedTooltipTrigger
                 label={label + " · " + entry.title}
                 side="right"
@@ -224,11 +281,7 @@ export function UrgentThreads({
                   aria-hidden
                   className={cn(
                     "size-3.5 shrink-0",
-                    problem
-                      ? "text-error-foreground"
-                      : entry.kind === "approval"
-                        ? "text-warning-foreground"
-                        : "text-info-foreground",
+                    entry.kind === "approval" ? "text-warning-foreground" : "text-error-foreground",
                   )}
                 />
                 <span className="truncate">{entry.title}</span>

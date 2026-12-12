@@ -1,6 +1,13 @@
-import { useGT } from "gt-react";
+import { useGT, useLocale } from "gt-react";
 import { StarIcon, CircleOffIcon } from "lucide-react";
-import { useRippleLiveSettings } from "../../rippleLivePreferences";
+import { Select, SelectTrigger, SelectPopup, SelectValue, SelectItem } from "../ui/select";
+import {
+  useRippleLiveSettings,
+  batteryMode,
+  BATTERY_MODES,
+  DEFAULT_IDLE_SECONDS,
+  DEFAULT_IDLE_FPS,
+} from "../../rippleLivePreferences";
 import { RIPPLE_SCENES, type RippleSceneId } from "../../rippleRotation";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
@@ -87,42 +94,110 @@ export function RippleSample({ scene, label }: { scene: RippleSceneId; label: st
   );
 }
 
+function MotionSlider({
+  label,
+  value,
+  min,
+  max,
+  step = 1,
+  display,
+  onChange,
+  disabled = false,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  display: string;
+  onChange: (value: number) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="flex items-center gap-3">
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        aria-label={label}
+        aria-valuetext={display}
+        disabled={disabled}
+        onChange={(event) => onChange(event.currentTarget.valueAsNumber)}
+        className="w-36 cursor-pointer accent-primary disabled:cursor-default"
+      />
+      <span className="min-w-16 text-right text-xs text-muted-foreground tabular-nums">
+        {display}
+      </span>
+    </div>
+  );
+}
+
 export function RippleControls() {
   const gt = useGT();
+  const locale = useLocale();
   const [values, set] = useRippleLiveSettings();
   const setting = useSearchableSetting();
   const strength = values.intensity ?? 100;
+  const idleSeconds = values.idleSeconds ?? DEFAULT_IDLE_SECONDS;
+  const idleFps = values.idleFps ?? DEFAULT_IDLE_FPS;
+  const mode = batteryMode(values);
+  const modes = { automatic: gt`Automatic`, always: gt`Always`, never: gt`Never` };
+  const batteryDescriptions = {
+    automatic: values.adaptive
+      ? gt`On battery, limit Ripple to 12 fps and 6 fps when idle.`
+      : gt`On battery, limit Ripple to 12 fps.`,
+    always: values.adaptive
+      ? gt`Limit Ripple to 12 fps and 6 fps when idle.`
+      : gt`Limit animation to 12 frames per second.`,
+    never: undefined,
+  };
   return (
     <SettingsSection title={gt`Motion`}>
       <SettingsRow
         {...setting("ripple-intensity")}
         devicePreference
         control={
-          <div className="flex items-center gap-3">
-            <input
-              type="range"
-              min={0}
-              max={150}
-              step={5}
-              value={strength}
-              aria-label={gt`Intensity`}
-              aria-valuetext={strength + "%"}
-              onChange={(event) => {
-                const intensity = event.currentTarget.valueAsNumber;
-                set((prev) => ({ ...prev, intensity }));
-              }}
-              className="w-36 cursor-pointer accent-primary"
-            />
-            <span className="w-10 text-right text-xs text-muted-foreground tabular-nums">
-              {strength}%
-            </span>
-          </div>
+          <MotionSlider
+            label={gt`Intensity`}
+            min={0}
+            max={150}
+            step={5}
+            value={strength}
+            display={strength + "%"}
+            onChange={(intensity) => set((prev) => ({ ...prev, intensity }))}
+          />
+        }
+      />
+      <SettingsRow
+        {...setting("ripple-battery")}
+        devicePreference
+        description={batteryDescriptions[mode]}
+        control={
+          <Select
+            value={mode}
+            onValueChange={(value) => {
+              const battery = BATTERY_MODES.find((option) => option === value);
+              if (battery) set((prev) => ({ ...prev, battery }));
+            }}
+          >
+            <SelectTrigger size="sm" aria-label={gt`Battery saver`}>
+              <SelectValue>{modes[mode]}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {BATTERY_MODES.map((option) => (
+                <SelectItem key={option} value={option}>
+                  {modes[option]}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
         }
       />
       <SettingsRow
         {...setting("ripple-adaptive")}
         devicePreference
-        description={gt`Slow down after five seconds of inactivity.`}
         control={
           <Switch
             aria-label={gt`Adaptive motion`}
@@ -132,14 +207,38 @@ export function RippleControls() {
         }
       />
       <SettingsRow
-        {...setting("ripple-battery")}
+        {...setting("ripple-idle-delay")}
         devicePreference
-        description={gt`Limit animation to 12 frames per second.`}
+        aria-disabled={!values.adaptive}
         control={
-          <Switch
-            aria-label={gt`Battery saver`}
-            checked={values.battery ?? false}
-            onCheckedChange={(battery) => set((prev) => ({ ...prev, battery }))}
+          <MotionSlider
+            disabled={!values.adaptive}
+            label={gt`Slow down after`}
+            value={idleSeconds}
+            min={1}
+            max={120}
+            display={new Intl.NumberFormat(locale, {
+              style: "unit",
+              unit: "second",
+              unitDisplay: "short",
+            }).format(idleSeconds)}
+            onChange={(idleSeconds) => set((prev) => ({ ...prev, idleSeconds }))}
+          />
+        }
+      />
+      <SettingsRow
+        {...setting("ripple-idle-fps")}
+        devicePreference
+        aria-disabled={!values.adaptive}
+        control={
+          <MotionSlider
+            disabled={!values.adaptive}
+            label={gt`Idle frame rate`}
+            value={idleFps}
+            min={1}
+            max={20}
+            display={idleFps + " fps"}
+            onChange={(idleFps) => set((prev) => ({ ...prev, idleFps }))}
           />
         }
       />

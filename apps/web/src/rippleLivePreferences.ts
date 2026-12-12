@@ -10,6 +10,9 @@ import { RIPPLE_SCENES, rippleDailyOrder, rippleSlot, type RippleSceneId } from 
 
 const STORAGE_KEY = "t3code:ripple-live-scenes";
 const CLOCK_CHECK_MS = 30_000;
+export const BATTERY_MODES = ["automatic", "always", "never"] as const;
+export const DEFAULT_IDLE_SECONDS = 5;
+export const DEFAULT_IDLE_FPS = 10;
 const RippleLiveSettings = Schema.Struct({
   automatic: Schema.Boolean,
   favorites: Schema.optionalKey(Schema.Array(Schema.Literals(RIPPLE_SCENES))),
@@ -17,7 +20,9 @@ const RippleLiveSettings = Schema.Struct({
   favoritesOnly: Schema.optionalKey(Schema.Boolean),
   intensity: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 150 }))),
   adaptive: Schema.optionalKey(Schema.Boolean),
-  battery: Schema.optionalKey(Schema.Boolean),
+  battery: Schema.optionalKey(Schema.Union([Schema.Literals(BATTERY_MODES), Schema.Boolean])),
+  idleSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 120 }))),
+  idleFps: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 }))),
   bubbles: Schema.Boolean,
   typing: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   selection: Schema.NullOr(
@@ -35,6 +40,11 @@ export const DEFAULT_RIPPLE_LIVE_SETTINGS: typeof RippleLiveSettings.Type = {
 };
 
 export type RipplePreferences = typeof RippleLiveSettings.Type;
+export function batteryMode(settings: RipplePreferences) {
+  const { battery } = settings;
+  return typeof battery === "boolean" ? (battery ? "always" : "never") : (battery ?? "automatic");
+}
+
 export function rotationScenes(settings: RipplePreferences) {
   const included = RIPPLE_SCENES.filter((id) => !settings.excluded?.includes(id));
   const favorites = included.filter((id) => settings.favorites?.includes(id));

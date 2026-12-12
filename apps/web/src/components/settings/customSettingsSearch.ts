@@ -16,6 +16,18 @@ export const customSettingsSearch = [
     customMacFrontendOnly: true,
   },
   {
+    id: "custom-focus-scope",
+    title: msg("Show in sidebar"),
+    to: "/settings/custom",
+    searchTerms: [
+      msg("Focus mode"),
+      msg("Current project"),
+      msg("Current thread"),
+      msg("All active work"),
+    ],
+    customMacFrontendOnly: true,
+  },
+  {
     id: "custom-sidebar-working-inside",
     title: msg("Keep running threads inside their groups"),
     to: "/settings/custom",
@@ -119,6 +131,20 @@ export const customSettingsSearch = [
     id: "ripple-adaptive",
     title: msg("Adaptive motion"),
     to: "/settings/custom",
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "ripple-idle-delay",
+    title: msg("Slow down after"),
+    to: "/settings/custom",
+    searchTerms: [msg("Adaptive motion")],
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "ripple-idle-fps",
+    title: msg("Idle frame rate"),
+    to: "/settings/custom",
+    searchTerms: [msg("Adaptive motion")],
     customMacFrontendOnly: true,
   },
   {

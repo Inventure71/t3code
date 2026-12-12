@@ -23673,7 +23673,6 @@
   "c8c0334c498349e3": "Prévia da barra lateral",
   "4b4347a583a51a97": "Precisa de você",
   "9d35932925b4737b": "Executar testes",
-  "ddea7657314722d6": "Ocultar conversas inativas",
   "14ef1ce9afe6d023": "Escurecer o Ripple",
   "4d4a3f592c0f96c4": "Ocultar etapas intermediárias",
   "fa9139bb84de4230": "Destacar respostas e editor",
@@ -23694,10 +23693,18 @@
   "a67c5bc7c93f6537": "Favorito",
   "bc2f1a7b4bfb8d66": "Pular na rotação",
   "63762894190ca8c7": "Intensidade",
-  "b65e44f86c6dcbef": "Reduzir a velocidade após cinco segundos de inatividade.",
   "74a19ef2de7ecd36": "Movimento adaptativo",
   "42a6cfdfeb036a4c": "Limitar a animação a 12 quadros por segundo.",
   "8a2bea1df682031d": "Limite de uso",
   "cd510d9826cff631": "Pergunta",
-  "153dca26049e2574": "Concluído"
+  "153dca26049e2574": "Concluído",
+  "43703c21ff64705f": "Projeto atual",
+  "d82b4d6df11b3c29": "Todo o trabalho ativo",
+  "b134c47ed6a681ae": "Filtrar barra lateral",
+  "08ebab2999917626": "Mostrar na barra lateral",
+  "f5a8894d663f36f6": "Na bateria, limitar o Ripple a 12 fps e a 6 fps quando ocioso.",
+  "6581f43ef340fc6c": "Na bateria, limitar o Ripple a 12 fps.",
+  "18ac88b7bb6ba54e": "Limitar o Ripple a 12 fps e a 6 fps quando ocioso.",
+  "e4030fa1f01bd945": "Desacelerar após",
+  "9ca5ba09b9aa4fa1": "Taxa de quadros em repouso"
 }

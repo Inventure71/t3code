@@ -23664,7 +23664,6 @@
   "c8c0334c498349e3": "Vista previa de la barra lateral",
   "4b4347a583a51a97": "Necesita tu atención",
   "9d35932925b4737b": "Ejecutar pruebas",
-  "ddea7657314722d6": "Ocultar hilos inactivos",
   "14ef1ce9afe6d023": "Atenuar Ripple",
   "4d4a3f592c0f96c4": "Ocultar pasos intermedios",
   "fa9139bb84de4230": "Destacar respuestas y cuadro de texto",
@@ -23685,10 +23684,18 @@
   "a67c5bc7c93f6537": "Favorita",
   "bc2f1a7b4bfb8d66": "Omitir al alternar",
   "63762894190ca8c7": "Intensidad",
-  "b65e44f86c6dcbef": "Reducir la velocidad tras cinco segundos de inactividad.",
   "74a19ef2de7ecd36": "Movimiento adaptativo",
   "42a6cfdfeb036a4c": "Limitar la animación a 12 fotogramas por segundo.",
   "8a2bea1df682031d": "Límite de uso",
   "cd510d9826cff631": "Pregunta",
-  "153dca26049e2574": "Finalizado"
+  "153dca26049e2574": "Finalizado",
+  "43703c21ff64705f": "Proyecto actual",
+  "d82b4d6df11b3c29": "Todo el trabajo activo",
+  "b134c47ed6a681ae": "Filtrar la barra lateral",
+  "08ebab2999917626": "Mostrar en la barra lateral",
+  "f5a8894d663f36f6": "Con batería, limitar Ripple a 12 fps y a 6 fps en reposo.",
+  "6581f43ef340fc6c": "Con batería, limitar Ripple a 12 fps.",
+  "18ac88b7bb6ba54e": "Limitar Ripple a 12 fps y a 6 fps en reposo.",
+  "e4030fa1f01bd945": "Reducir la velocidad tras",
+  "9ca5ba09b9aa4fa1": "Fotogramas por segundo en reposo"
 }

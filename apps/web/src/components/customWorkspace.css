@@ -81,20 +81,46 @@ html[data-custom-workspace] {
     );
     --chat-composer-contrast-outline: color-mix(in srgb, var(--workspace-tint) 23%, var(--border));
   }
+
   & [data-slot="composer-host"] {
-    box-shadow: 0 6px 22px rgb(0 0 0 / 8%);
-    @media (prefers-reduced-motion: no-preference) {
-      transition: box-shadow 180ms ease;
-    }
+    --composer-edge-shadow: 0 6px 22px rgb(0 0 0 / 8%);
   }
   & [data-slot="composer-host"]:focus-within {
-    box-shadow:
+    --composer-edge-shadow:
       0 0 0 1px color-mix(in srgb, var(--workspace-tint) 45%, transparent),
       0 6px 24px rgb(0 0 0 / 12%);
   }
   &[data-focus-reading] [data-slot="composer-host"] {
-    box-shadow:
+    --composer-edge-shadow:
       0 0 0 1px color-mix(in srgb, var(--workspace-tint) 50%, transparent),
       0 8px 26px rgb(0 0 0 / 15%);
+  }
+  & [data-slot="composer-host"]:has([data-composer-banner-surface="attached"]) {
+    box-shadow: none;
+  }
+  & [data-slot="composer-host"]:not(:has([data-composer-banner-surface="attached"])),
+  &
+    [data-slot="composer-host"]:has([data-composer-banner-surface="attached"])
+    [data-chat-composer-main-surface] {
+    box-shadow: var(--composer-edge-shadow);
+    @media (prefers-reduced-motion: no-preference) {
+      transition: box-shadow 180ms ease;
+    }
+  }
+  & [data-composer-shoulder-tab] {
+    --chat-composer-attached-outline: var(--chat-composer-contrast-outline);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    & [data-needs-you-row] {
+      animation: needs-you-arrival 640ms ease-out;
+    }
+  }
+}
+@keyframes needs-you-arrival {
+  from {
+    background-color: color-mix(in srgb, var(--error-foreground) 25%, transparent);
+  }
+  to {
+    background-color: transparent;
   }
 }

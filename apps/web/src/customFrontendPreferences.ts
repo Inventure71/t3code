@@ -6,6 +6,7 @@ import {
 } from "./hooks/useLocalStorage";
 
 const STORAGE_KEY = "t3code:custom-frontend-preferences";
+export const FOCUS_SCOPES = ["thread", "project", "active"] as const;
 export const STASH_SCOPES = ["all", "project", "group"] as const;
 export type StashScope = (typeof STASH_SCOPES)[number];
 
@@ -20,6 +21,7 @@ const Preferences = Schema.Struct({
   smartGroupView: Schema.optionalKey(Schema.Boolean),
   stashScope: Schema.optionalKey(Schema.Literals(STASH_SCOPES)),
   keepLastVisitedInSmartView: Schema.optionalKey(Schema.Boolean),
+  focusScope: Schema.optionalKey(Schema.Literals(FOCUS_SCOPES)),
   focusSidebar: Schema.optionalKey(Schema.Boolean),
   focusRipple: Schema.optionalKey(Schema.Boolean),
   focusTools: Schema.optionalKey(Schema.Boolean),
@@ -40,6 +42,7 @@ const DEFAULT_CUSTOM_FRONTEND_PREFERENCES = {
   smartGroupView: true,
   stashScope: "project",
   keepLastVisitedInSmartView: true,
+  focusScope: "project",
   focusSidebar: true,
   focusRipple: true,
   focusTools: true,

@@ -112,7 +112,7 @@ it("passes only the allowed pointer input to the scene and never invents a click
   }
 });
 
-it("slows idle rendering, wakes on interaction, and stops at zero intensity", () => {
+it("slows idle rendering, wakes on interaction, and stops at zero intensity", async () => {
   using _timers = fakeTimers();
   const el = document.createElement("div");
   el.innerHTML = '<div style="width: 320px; height: 220px"><canvas></canvas></div>';
@@ -121,7 +121,16 @@ it("slows idle rendering, wakes on interaction, and stops at zero intensity", ()
   Object.defineProperty(canvas, "getContext", { value: () => ({ getExtension: () => null }) });
   const key = "t3code:ripple-live-scenes";
   const original = localStorage.getItem(key);
-  function configure(intensity: number, battery: boolean) {
+  const source = Object.assign(new EventTarget(), { charging: true });
+  using _battery = vi
+    .spyOn(navigator as Navigator & { getBattery: () => Promise<typeof source> }, "getBattery")
+    .mockResolvedValue(source);
+  function configure(
+    intensity: number,
+    battery: boolean | "always" | "never" | "automatic" | undefined,
+    idleSeconds?: number,
+    idleFps?: number,
+  ) {
     localStorage.setItem(
       key,
       JSON.stringify({
@@ -131,6 +140,8 @@ it("slows idle rendering, wakes on interaction, and stops at zero intensity", ()
         adaptive: true,
         intensity,
         battery,
+        idleSeconds,
+        idleFps,
       }),
     );
     window.dispatchEvent(new StorageEvent("storage", { key }));
@@ -159,6 +170,34 @@ it("slows idle rendering, wakes on interaction, and stops at zero intensity", ()
     expect(frames()).toBe(0);
     configure(100, true);
     expect(frames()).toBeGreaterThan(0);
+    configure(100, undefined, 2, 1);
+    await Promise.resolve();
+    el.dispatchEvent(new Event("input"));
+    expect(frames()).toBeGreaterThan(20);
+    source.charging = false;
+    source.dispatchEvent(new Event("chargingchange"));
+    expect(frames()).toBeLessThanOrEqual(13);
+    vi.advanceTimersByTime(180);
+    expect(frames()).toBe(1);
+    const beforeWake = sample.mock.calls.length;
+    el.dispatchEvent(new Event("wheel"));
+    vi.advanceTimersByTime(40);
+    expect(sample.mock.calls.length).toBeGreaterThan(beforeWake);
+    source.charging = true;
+    source.dispatchEvent(new Event("chargingchange"));
+    expect(frames()).toBeGreaterThan(20);
+    configure(100, "always", 3, 16);
+    el.dispatchEvent(new Event("input"));
+    expect(frames()).toBeLessThanOrEqual(13);
+    vi.advanceTimersByTime(3000);
+    expect(frames()).toBeLessThanOrEqual(7);
+    configure(100, "never", 3, 16);
+    const sceneTime = sample.mock.calls.at(-1)![0];
+    const idleFrames = frames();
+    expect(idleFrames).toBeGreaterThanOrEqual(15);
+    expect(sample.mock.calls.at(-1)![0] - sceneTime).toBeCloseTo(idleFrames / 24, 1);
+    el.dispatchEvent(new Event("keydown"));
+    expect(frames()).toBeGreaterThan(20);
   } finally {
     stop?.();
     el.remove();

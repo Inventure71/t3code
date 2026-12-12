@@ -29,9 +29,15 @@ select an excluded scene manually.
 
 Try a scene directly in the preview. Its typing field always reacts and
 acts as a solid surface. The interaction switches below control the chat.
-Set **Intensity** to zero to pause rendering. **Adaptive motion** slows the
-scene down after five seconds of inactivity. **Battery saver** caps the
-frame rate at 12 and lowers it to 6 while idle with adaptive motion on.
+Set **Intensity** to zero to pause rendering. Turn on **Adaptive motion** to
+choose how long Ripple waits before slowing down (1–120 seconds) and how
+fast it moves while idle (1–20 fps). The defaults are 5 seconds and 10 fps.
+Typing, scrolling or clicking brings it back to full speed.
+
+**Battery saver** defaults to **Automatic** and follows the Mac's power
+source. Choose **Always** or **Never** to override it. Your previous manual
+choice carries over. While saving power, Ripple runs at up to 12 fps and,
+with adaptive motion on, at most 6 fps when idle.
 
 Try clicking to feed the fish in **Koi Pond**, plant a flower in **Night Garden**
 or scatter sparks in **Meteor Shower**. Drag across **Dunes** to move the sand,
@@ -91,9 +97,13 @@ Questions and approvals stay until resolved. You can dismiss a failure or
 usage limit for the session. Turn the section off in **Settings → Custom →
 Sidebar & Composer**. Hover over an unread thread for a reply preview.
 
-Press ⌘⌥F to enter or leave **Focus**. In **Settings → Custom → Focus**,
-choose whether to hide inactive threads, dim Ripple, hide intermediate work
-and emphasize replies and the composer. Needs you stays visible in Focus.
+Press ⌘⌥F to enter or leave **Focus**. By default the sidebar shows the
+**Current project**. **Needs you** stays visible across projects, and
+opening a request there keeps your original project in the sidebar.
+In **Settings → Custom → Focus**, choose **Current thread** for a single
+conversation or **All active work** to include running threads across
+projects. You can also turn off sidebar filtering, dim Ripple, hide
+intermediate work and emphasize replies and the composer.
 
 In a long reply, click the pinned question to return to the prompt. Hover
 over the timeline marks for a summary of each turn. Use the bookmark icon

@@ -1,5 +1,10 @@
 import { createMemoryHistory } from "@tanstack/react-router";
-import { DEFAULT_CLIENT_SETTINGS, RuntimeRequestId, TurnItemId } from "@t3tools/contracts";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  ProjectId,
+  RuntimeRequestId,
+  TurnItemId,
+} from "@t3tools/contracts";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
@@ -129,4 +134,68 @@ it("lists waiting questions and secure requests until they resolve, independentl
   });
   await updateFakeThreadShell(secret.id, { pendingRuntimeRequest: null });
   await expect.element(urgent).not.toBeInTheDocument();
+});
+
+it("keeps the focused project in the sidebar while answering another project's request", async () => {
+  const home = threadWithHistory("my-project", 1);
+  const sibling = threadWithHistory("my-sibling", 1);
+  const external = threadWithHistory("external", 1);
+  const approval = threadWithHistory("outside-approval", 1);
+  const projectId = ProjectId.make("other-project");
+  using _env = installFakeEnvironment(
+    [
+      home,
+      sibling,
+      {
+        ...external,
+        shell: {
+          projectId,
+          status: "running",
+          activityRunStatus: "running",
+          activeRunId: external.runs[0]!.id,
+        },
+      },
+      {
+        ...approval,
+        shell: {
+          projectId,
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("external-approval"),
+            kind: "command",
+            createdAt: DateTime.makeUnsafe("2026-03-17T20:12:28.000Z"),
+          },
+        },
+      },
+    ],
+    { acceptCommands: true, extraProjects: [{ id: projectId, title: "Other project" }] },
+  );
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  await page.viewport(1400, 900);
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${home.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const other = page.getByRole("button", { name: new RegExp("^" + approval.title + ",") });
+  const own = page.getByText(sibling.title, { exact: true });
+  await expect.element(other).toBeVisible();
+  await page.getByRole("button", { name: "Focus mode", exact: true }).click();
+  try {
+    await expect.element(own).toBeVisible();
+    await expect.element(other).not.toBeInTheDocument();
+    await expect.element(page.getByText("Working", { exact: true })).not.toBeInTheDocument();
+    await page
+      .getByRole("region", { name: "Needs you" })
+      .getByRole("button", { name: "Approval · " + approval.title })
+      .click();
+    await expect.element(page.getByRole("heading", { name: approval.title })).toBeVisible();
+    await expect.element(own).toBeVisible();
+    await expect.element(other).not.toBeInTheDocument();
+  } finally {
+    await page.getByRole("button", { name: "Exit Focus mode" }).click();
+  }
+  await expect.element(other).toBeVisible();
 });

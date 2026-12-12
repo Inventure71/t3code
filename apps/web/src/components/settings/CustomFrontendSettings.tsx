@@ -19,7 +19,11 @@ import {
 } from "../ui/alert-dialog";
 import { msg, T, useGT, useMessages } from "gt-react";
 
-import { STASH_SCOPES, useCustomFrontendPreferences } from "../../customFrontendPreferences";
+import {
+  FOCUS_SCOPES,
+  STASH_SCOPES,
+  useCustomFrontendPreferences,
+} from "../../customFrontendPreferences";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
@@ -266,8 +270,8 @@ function SidebarSample() {
     >
       <div className="space-y-1">
         {values.showUrgentThreads && (
-          <div className="flex items-center gap-2 rounded-lg border border-border/60 px-2 py-1 text-xs">
-            <CircleHelpIcon className="size-3.5 text-info-foreground" />
+          <div className="flex items-center gap-2 rounded-lg border border-error-foreground/65 bg-error/12 px-2 py-1 text-xs font-semibold text-error-foreground">
+            <CircleHelpIcon className="size-3.5" />
             {gt`Needs you`}
           </div>
         )}
@@ -309,8 +313,13 @@ export function FocusSettings() {
   const active = useFocusMode();
   const [prefs, update] = useCustomFrontendPreferences();
   const setting = useSearchableSetting();
+  const scopes = {
+    thread: gt`Current thread`,
+    project: gt`Current project`,
+    active: gt`All active work`,
+  };
   const options = [
-    ["focusSidebar", gt`Hide inactive threads`],
+    ["focusSidebar", gt`Filter sidebar`],
     ["focusRipple", gt`Dim Ripple`],
     ["focusTools", gt`Hide intermediate work`],
     ["focusReading", gt`Emphasize replies and composer`],
@@ -330,6 +339,32 @@ export function FocusSettings() {
         />
       </SettingsSection>
       <SettingsSection title={gt`While focused`}>
+        <SettingsRow
+          {...setting("custom-focus-scope")}
+          aria-disabled={!prefs.focusSidebar}
+          devicePreference
+          control={
+            <Select
+              value={prefs.focusScope}
+              disabled={!prefs.focusSidebar}
+              onValueChange={(value) => {
+                const focusScope = FOCUS_SCOPES.find((scope) => scope === value);
+                if (focusScope) update({ focusScope });
+              }}
+            >
+              <SelectTrigger size="sm" aria-label={gt`Show in sidebar`}>
+                <SelectValue>{scopes[prefs.focusScope]}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {FOCUS_SCOPES.map((scope) => (
+                  <SelectItem key={scope} value={scope}>
+                    {scopes[scope]}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
         {options.map(([key, label]) => (
           <SettingsRow
             key={key}

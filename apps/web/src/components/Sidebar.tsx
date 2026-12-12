@@ -9,6 +9,7 @@ import { rememberGroupVisit } from "./sidebar/groupSmartPreferences";
 import {
   customSidebarLayout,
   useCustomSidebarThreads,
+  useFocusedSidebar,
   UrgentThreads,
 } from "./sidebar/CustomSidebar";
 import { useCustomFrontendPreferences } from "../customFrontendPreferences";
@@ -1288,17 +1289,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeThreadRef === null
       ? null
       : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
-  const listedThreads = focusSidebar
-    ? allListedThreads.filter(
-        (thread) =>
-          threadShellKey(thread) === routeRowThreadKey ||
-          isThreadWorking(thread) ||
-          resolveUrgentThreadRequest(thread),
-      )
-    : allListedThreads;
   const routeAttention = isCustomMacFrontend
     ? attentionNavigationForThread(locationAttention, routeThreadRef)
     : undefined;
+  const { listedThreads, focusProjects, onlyDraft } = useFocusedSidebar({
+    threads: allListedThreads,
+    enabled: focusMode && customPreferences.focusSidebar,
+    scope: customPreferences.focusScope,
+    thread: routeRowThreadKey,
+    draft: routeDraftThread,
+    draftId: routeTarget?.kind === "draft" ? routeTarget.draftId : null,
+    visitingRequest: routeAttention !== undefined,
+  });
   // The open draft's first send names its thread in place; a finalized draft reached by
   // navigation resolves through its redirect instead, and still reveals.
   const routeKeyInPlace = routeDraftThread?.promotedTo != null;
@@ -1317,7 +1319,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // scrolled away; a remount starts at the top, so each mount scrolls to the open
   // thread once. Render decides the widening, so the first frame of the new route
   // already lists the row; the active row's ref callback scrolls to it.
-  const { widensScope: revealWidensScope } = resolveSidebarRouteReveal({
+  const { widensScope } = resolveSidebarRouteReveal({
     reveal: routeReveal,
     routeKey: routeRevealKey,
     routeKeyInPlace,
@@ -1331,6 +1333,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ? threads.find((candidate) => threadShellKey(candidate) === key)
         : undefined,
   });
+  const revealWidensScope =
+    widensScope && !(focusMode && customPreferences.focusSidebar && routeAttention);
   const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
   const projectScopeKey = projectScopeKeys.length === 0 ? null : projectScopeKeys.join("\n");
   const toggleProjectScopeKey = useStableCallback((key: string) =>
@@ -1517,7 +1521,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     serverConfigs,
     connectedEnvironmentIds,
     optimisticDrop,
-    threads: listedThreads,
+    threads: isSearchingThreads ? allListedThreads : listedThreads,
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
@@ -1532,12 +1536,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         : scopedProjectGroups
       : null,
     keepEmptyFolders: (group) =>
-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+      !focusSidebar && (scopedProjectGroups.length > 0 || (group.pinned && !group.archived)),
   });
 
   const setThreadGroups = useSetThreadGroups();
   const { urgentThreads, parentsWithUnreadSideChats, smartAttention, groupAccents, runningCounts } =
-    useCustomSidebarThreads(threads, settledThreads, delegatedUnderParent, customPreferences);
+    useCustomSidebarThreads(
+      threads,
+      settledThreads,
+      delegatedUnderParent,
+      customPreferences,
+      listedThreads,
+    );
   const groupMembers = threadGroups(threads.filter((thread) => thread.archivedAt === null));
   const activeWorkingKeys = new Set([...activeWorking].map(threadShellKey));
   const {
@@ -1694,11 +1704,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const settledThreadKeysRef = useRef(settledThreadKeys);
   const snoozedThreadKeysRef = useRef(snoozedThreadKeys);
 
-  const { draftIds, routeDraftComposer } = useSidebarDrafts(
-    scopedProjectKeys,
+  const { draftIds: scopedDrafts, routeDraftComposer } = useSidebarDrafts(
+    focusProjects ?? scopedProjectKeys,
     routeDraftIdForRows,
     draftTerminalLabels,
   );
+  const draftIds =
+    onlyDraft === undefined ? scopedDrafts : scopedDrafts.filter((id) => id === onlyDraft);
   // Draft rows sit above the threads, so jumps and traversal reach them first.
   // Search hides them, so they drop out while it is open.
   const listedDraftIds = isSearchingThreads ? EMPTY_DRAFT_IDS : draftIds;
@@ -4112,6 +4124,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         const pinTargets = groupPinTargets(outline);
                         const allMembers = groupMembers.get(outline.group.id) ?? outline.members;
                         const shelfMembers = outline.shelfMembers;
+                        const activityMembers = focusSidebar ? shelfMembers : allMembers;
                         items.push(
                           <SidebarThreadGroup
                             key={outline.id}
@@ -4120,11 +4133,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             showIcon={showGroupIcon}
                             activity={
                               isCustomMacFrontend
-                                ? allMembers.some((m) => resolveUrgentThreadRequest(m))
+                                ? activityMembers.some((m) => resolveUrgentThreadRequest(m))
                                   ? "waiting"
-                                  : allMembers.some(isThreadWorking)
+                                  : activityMembers.some(isThreadWorking)
                                     ? "working"
-                                    : allMembers.some(
+                                    : activityMembers.some(
                                           (m) =>
                                             smartAttention?.get(threadShellKey(m))?.unreadResult,
                                         )

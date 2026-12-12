@@ -101,16 +101,15 @@ export function CustomMacAppearanceSettings() {
   const [, setPointerMode] = useRipplePointerMode();
   const [, setLive] = useRippleLiveSettings();
   const [resetKey, setResetKey] = useState(0);
-  const targetView =
-    target === "custom-focus"
-      ? "focus"
-      : target.startsWith("custom-sidebar-")
-        ? "sidebar"
-        : target.startsWith("ripple-") || target === "custom-mac-appearance"
-          ? "ripple"
-          : target.startsWith("gloss") || target === "custom-formatter"
-            ? "gloss"
-            : null;
+  const targetView = target.startsWith("custom-focus")
+    ? "focus"
+    : target.startsWith("custom-sidebar-")
+      ? "sidebar"
+      : target.startsWith("ripple-") || target === "custom-mac-appearance"
+        ? "ripple"
+        : target.startsWith("gloss") || target === "custom-formatter"
+          ? "gloss"
+          : null;
   const [navigation, setNavigation] = useState({ hash, view: targetView ?? "gloss" });
   if (hash !== navigation.hash) setNavigation({ hash, view: targetView ?? navigation.view });
   return (
