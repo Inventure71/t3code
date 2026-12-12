@@ -1,3 +1,5 @@
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { isCustomMacFrontend } from "../../customMacFrontend";
 import { copySnapshot } from "./copySnapshot";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
@@ -490,6 +492,7 @@ export interface ChatComposerProps {
   bannerItems: readonly ComposerBannerStackItem[];
   /** The Scroll to end button is showing just above the composer, where the level pill floats. */
   scrollToEndShown?: boolean;
+  contextPercent?: number | null;
   resumeCompactionTokens: number | null;
   keepFullHistory: boolean;
   onToggleKeepFullHistory: () => void;
@@ -2859,7 +2862,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   useLayoutEffect(() => {
     submitComposerRef.current = (mode, intent, options) =>
       submitComposerStable(undefined, mode, intent, options);
-  }, [submitComposerStable]);
+  }, [submitComposerRef, submitComposerStable]);
   useDictationSubmissionShortcut({
     enabled: voiceInputActive && !speechInput.preparing,
     formRef: composerFormRef,
@@ -4915,7 +4918,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     "hidden sm:flex",
                 )}
               >
-                {composerAttachButton ? <div className="me-2">{composerAttachButton}</div> : null}
+                {composerAttachButton ? (
+                  <div className="me-2 flex items-center gap-1">
+                    {composerAttachButton}
+                    {isCustomMacFrontend && (
+                      <ComposerStatus
+                        count={
+                          composerImages.length + composerVideos.length + composerOtherFiles.length
+                        }
+                        percent={props.contextPercent ?? null}
+                      />
+                    )}
+                  </div>
+                ) : null}
                 <div
                   data-chat-composer-actions="right"
                   data-chat-composer-transition-actions="true"
@@ -5027,3 +5042,54 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     </>
   );
 });
+
+function ComposerStatus({ count, percent }: { count: number; percent: number | null }) {
+  const gt = useGT();
+  const used = percent === null ? null : Math.min(100, Math.max(0, Math.round(percent)));
+  return (
+    <>
+      {count > 0 && (
+        <SharedTooltipTrigger
+          label={gt`Attachments`}
+          render={
+            <span className="rounded-full bg-primary/10 px-1.5 text-xs font-medium text-primary tabular-nums" />
+          }
+        >
+          <span className="sr-only">{gt`Attachments`} </span>
+          {count}
+        </SharedTooltipTrigger>
+      )}
+      {used !== null && (
+        <SharedTooltipTrigger
+          label={gt`Context window`}
+          render={
+            <span
+              className={cn(
+                "hidden items-center gap-1.5 px-1 text-xs tabular-nums @lg/composer-surface:flex",
+                used >= 90
+                  ? "text-error-foreground"
+                  : used >= 80
+                    ? "text-warning-foreground"
+                    : "text-muted-foreground",
+              )}
+            />
+          }
+        >
+          <span
+            role="meter"
+            aria-label={gt`Context window`}
+            aria-valuenow={used}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className="size-3 rounded-full"
+            style={{
+              background: `conic-gradient(currentColor ${used}%, var(--border) 0)`,
+              maskImage: "radial-gradient(transparent 42%,black 45%)",
+            }}
+          />
+          {used}%
+        </SharedTooltipTrigger>
+      )}
+    </>
+  );
+}

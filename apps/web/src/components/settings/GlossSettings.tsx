@@ -1,10 +1,15 @@
+import { labels } from "../../markdown/glossLabels";
 import { ChevronDownIcon, SlidersHorizontalIcon } from "lucide-react";
 import { useCustomFrontendPreferences } from "../../customFrontendPreferences";
 import { Switch } from "../ui/switch";
 import { useEffect, useRef, useState } from "react";
 import { msg, T, useGT, useMessages } from "gt-react";
 
-import { useFormatterSettings } from "../../customAppearancePreferences";
+import {
+  useFormatterSettings,
+  useGlossReading,
+  DEFAULT_GLOSS_READING,
+} from "../../customAppearancePreferences";
 import {
   DEFAULT_GLOSS_STYLE,
   getAppGlossPreset,
@@ -58,26 +63,6 @@ const inkLabels = {
   blue: msg("Blue"),
   purple: msg("Purple"),
   pink: msg("Pink"),
-};
-const labels = {
-  person: msg("People"),
-  date: msg("Dates"),
-  place: msg("Places"),
-  org_product: msg("Organizations and products"),
-  term: msg("Terms"),
-  amount: msg("Amounts"),
-  symbol: msg("Symbols"),
-  good: msg("Positive outcomes"),
-  bad: msg("Negative outcomes"),
-  unsure: msg("Uncertain outcomes"),
-  subject: msg("Subjects"),
-  verb: msg("Verbs"),
-  object: msg("Objects"),
-  complement: msg("Complements"),
-  key: msg("Key points"),
-  supporting: msg("Supporting points"),
-  aside: msg("Asides"),
-  cancelled: msg("Cancelled text"),
 };
 const advancedLabels = {
   confidence: msg("Minimum confidence"),
@@ -476,6 +461,7 @@ export function GlossSettings({ active }: { active: boolean }) {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const m = useMessages();
+  const [reading, setReading] = useGlossReading();
   const [appearance, setAppearance] = useFormatterSettings();
   const [style, setStyle] = useGlossStyle();
   const [preferences, updatePreferences] = useCustomFrontendPreferences();
@@ -489,7 +475,7 @@ export function GlossSettings({ active }: { active: boolean }) {
   const [reset, setReset] = useState(0);
   const [edits, setEdits] = useState<{ baseline: string; selection: GlossSelection } | null>(null);
   const status = details?.state;
-  const saved = { appearance, style };
+  const saved = { appearance, style, reading };
   const baseline = JSON.stringify(saved);
   const draft = edits?.baseline === baseline ? edits.selection : saved;
   const changed = JSON.stringify(draft) !== baseline;
@@ -524,6 +510,7 @@ export function GlossSettings({ active }: { active: boolean }) {
       <form
         onSubmit={(event) => {
           event.preventDefault();
+          if (draft.reading !== reading) setReading(draft.reading);
           if (draft.appearance !== appearance) setAppearance(draft.appearance);
           if (JSON.stringify(draft.style) !== JSON.stringify(style)) setStyle(draft.style);
           setEdits(null);
@@ -536,7 +523,7 @@ export function GlossSettings({ active }: { active: boolean }) {
             className="flex min-w-0 flex-col justify-end gap-2"
           >
             <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <h3 className="text-sm font-medium">{gt`Message formatting`}</h3>
+              <h3 className="text-sm font-medium">{gt`Agent replies`}</h3>
               {status ? (
                 <span
                   role="status"
@@ -597,8 +584,49 @@ export function GlossSettings({ active }: { active: boolean }) {
               }
             />
           </SettingsSearchTarget>
+          <div className="flex flex-col gap-2">
+            <h3 className="text-sm font-medium">{gt`Your prompts`}</h3>
+            <GlossSelect
+              label={gt`Your prompts`}
+              value={draft.reading.prompts}
+              options={[
+                { value: "inherit", label: gt`Same as replies` },
+                { value: "colors", label: gt`Text colors` },
+                { value: "highlights", label: gt`Highlights` },
+                { value: "off", label: gt`Off` },
+              ]}
+              onChange={(prompts) =>
+                updateDraft((current) => ({ ...current, reading: { ...current.reading, prompts } }))
+              }
+            />
+          </div>
+          <label className="flex flex-col gap-2 text-sm font-medium">
+            <span className="flex justify-between">
+              {gt`Highlight density`}
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {draft.reading.density}%
+              </span>
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              aria-label={gt`Highlight density`}
+              className="h-7 w-full cursor-pointer accent-primary"
+              value={draft.reading.density}
+              onChange={(event) => {
+                const density = event.currentTarget.valueAsNumber;
+                updateDraft((current) => ({
+                  ...current,
+                  reading: { ...current.reading, density },
+                }));
+              }}
+            />
+          </label>
           <p className="col-span-full text-xs leading-relaxed text-muted-foreground">
-            {gt`Gloss formats sent prompts and completed replies on this Mac and saves its requests in its local history.`}
+            {gt`Gloss formats sent prompts and completed replies on this Mac and saves its requests in its local history.`}{" "}
+            {gt`Hold Option to see the original text. Hover over a highlight to see its category.`}
           </p>
         </div>
         <GlossExamples saved={saved} draft={draft} onCompare={() => setCustomizing(true)} />
@@ -639,7 +667,11 @@ export function GlossSettings({ active }: { active: boolean }) {
                 variant="ghost"
                 size="sm"
                 onClick={() => {
-                  updateDraft((current) => ({ ...current, style: DEFAULT_GLOSS_STYLE }));
+                  updateDraft((current) => ({
+                    ...current,
+                    style: DEFAULT_GLOSS_STYLE,
+                    reading: DEFAULT_GLOSS_READING,
+                  }));
                   setReset((version) => version + 1);
                 }}
               >

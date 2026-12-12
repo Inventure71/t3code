@@ -12,6 +12,12 @@ const STORAGE_KEY = "t3code:ripple-live-scenes";
 const CLOCK_CHECK_MS = 30_000;
 const RippleLiveSettings = Schema.Struct({
   automatic: Schema.Boolean,
+  favorites: Schema.optionalKey(Schema.Array(Schema.Literals(RIPPLE_SCENES))),
+  excluded: Schema.optionalKey(Schema.Array(Schema.Literals(RIPPLE_SCENES))),
+  favoritesOnly: Schema.optionalKey(Schema.Boolean),
+  intensity: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 150 }))),
+  adaptive: Schema.optionalKey(Schema.Boolean),
+  battery: Schema.optionalKey(Schema.Boolean),
   bubbles: Schema.Boolean,
   typing: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   selection: Schema.NullOr(
@@ -28,7 +34,16 @@ export const DEFAULT_RIPPLE_LIVE_SETTINGS: typeof RippleLiveSettings.Type = {
   selection: null,
 };
 
-let dailyOrder: { day: number; scenes: ReturnType<typeof rippleDailyOrder> } | undefined;
+export type RipplePreferences = typeof RippleLiveSettings.Type;
+export function rotationScenes(settings: RipplePreferences) {
+  const included = RIPPLE_SCENES.filter((id) => !settings.excluded?.includes(id));
+  const favorites = included.filter((id) => settings.favorites?.includes(id));
+  if (settings.favoritesOnly && favorites.length) return favorites;
+  return included.length ? included : RIPPLE_SCENES;
+}
+let dailyOrder:
+  | { key: string; day: number; scenes: ReturnType<typeof rippleDailyOrder> }
+  | undefined;
 
 export function readRippleLiveSettings() {
   return readLocalStorageValue(STORAGE_KEY, DEFAULT_RIPPLE_LIVE_SETTINGS, RippleLiveSettings);
@@ -43,12 +58,16 @@ export function selectRippleLiveScene(scene: RippleSceneId, now = new Date()) {
 }
 
 export function getRippleLiveScene(now = new Date()): RippleSceneId {
-  const { automatic, selection } = readRippleLiveSettings();
+  const settings = readRippleLiveSettings();
+  const { automatic, selection } = settings;
   if (!automatic) return selection?.scene ?? "line";
 
   const { day, key, slot } = rippleSlot(now, readRippleSettings().switchMinutes);
   if (selection?.slot === key) return selection.scene;
-  if (dailyOrder?.day !== day) dailyOrder = { day, scenes: rippleDailyOrder(day) };
+  const pool = rotationScenes(settings);
+  const poolKey = pool.join(",");
+  if (dailyOrder?.day !== day || dailyOrder.key !== poolKey)
+    dailyOrder = { key: poolKey, day, scenes: rippleDailyOrder(day, pool) };
   return dailyOrder.scenes[slot]!;
 }
 
@@ -79,6 +98,9 @@ export function subscribeToRippleLiveScene(onChange: () => void): () => void {
 }
 
 export function getNextRippleLiveSwitch(now = new Date()): number | null {
-  if (!readRippleLiveSettings().automatic) return null;
+  const settings = readRippleLiveSettings();
+  if (!settings.automatic) return null;
+  const pool = rotationScenes(settings);
+  if (pool.length === 1 && pool[0] === getRippleLiveScene(now)) return null;
   return now.getTime() + rippleSlot(now, readRippleSettings().switchMinutes).refreshInMs;
 }

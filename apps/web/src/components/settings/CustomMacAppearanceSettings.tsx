@@ -1,5 +1,6 @@
+import { RippleSample, RippleControls } from "./RippleControls";
 import { Tabs } from "@base-ui/react/tabs";
-import { CheckIcon, PanelLeftIcon, PaintbrushIcon, WavesIcon } from "lucide-react";
+import { CheckIcon, FocusIcon, PanelLeftIcon, PaintbrushIcon, WavesIcon } from "lucide-react";
 import sceneSheet from "../../assets/ripple-scenes.webp";
 import { useLocation } from "@tanstack/react-router";
 import { useRef, useState, useSyncExternalStore } from "react";
@@ -9,6 +10,8 @@ import {
   DEFAULT_RIPPLE_SWITCH_MINUTES,
   type RipplePointerMode,
   useFormatterSettings,
+  useGlossReading,
+  DEFAULT_GLOSS_READING,
   useRipplePointerMode,
   useRippleSettings,
 } from "../../customAppearancePreferences";
@@ -33,7 +36,11 @@ import { GlossSettings } from "./GlossSettings";
 import { DEFAULT_GLOSS_STYLE, useGlossStyle } from "../../glossPreferences";
 import { resetGroupSmartPreferences } from "../sidebar/groupSmartPreferences";
 import { useCustomFrontendPreferences } from "../../customFrontendPreferences";
-import { CustomSidebarAndComposerSettings, ResetCustomPreferences } from "./CustomFrontendSettings";
+import {
+  CustomSidebarAndComposerSettings,
+  ResetCustomPreferences,
+  FocusSettings,
+} from "./CustomFrontendSettings";
 import { CustomFrontendHealthStatus } from "../desktop/CustomFrontendHealth";
 
 const TAB_STYLE =
@@ -87,19 +94,23 @@ export function CustomMacAppearanceSettings() {
   const hash = useLocation({ select: (location) => location.hash });
   const target = hash.replace(/^#/, "");
   const [, , resetCustom] = useCustomFrontendPreferences();
+  const [, setReading] = useGlossReading();
   const [, setFormatter] = useFormatterSettings();
   const [, setGloss] = useGlossStyle();
   const [, setRipple] = useRippleSettings();
   const [, setPointerMode] = useRipplePointerMode();
   const [, setLive] = useRippleLiveSettings();
   const [resetKey, setResetKey] = useState(0);
-  const targetView = target.startsWith("custom-sidebar-")
-    ? "sidebar"
-    : target.startsWith("ripple-") || target === "custom-mac-appearance"
-      ? "ripple"
-      : target.startsWith("gloss") || target === "custom-formatter"
-        ? "gloss"
-        : null;
+  const targetView =
+    target === "custom-focus"
+      ? "focus"
+      : target.startsWith("custom-sidebar-")
+        ? "sidebar"
+        : target.startsWith("ripple-") || target === "custom-mac-appearance"
+          ? "ripple"
+          : target.startsWith("gloss") || target === "custom-formatter"
+            ? "gloss"
+            : null;
   const [navigation, setNavigation] = useState({ hash, view: targetView ?? "gloss" });
   if (hash !== navigation.hash) setNavigation({ hash, view: targetView ?? navigation.view });
   return (
@@ -118,7 +129,7 @@ export function CustomMacAppearanceSettings() {
       >
         <Tabs.List
           aria-label={gt`Custom settings`}
-          className="mb-5 flex items-stretch gap-4 border-b border-border/70 @sm:gap-7"
+          className="mb-5 flex flex-wrap items-stretch gap-x-3 gap-y-2 border-b border-border/70 @sm:gap-7"
         >
           <Tabs.Tab value="gloss" className={TAB_STYLE}>
             <PaintbrushIcon aria-hidden="true" />
@@ -132,12 +143,19 @@ export function CustomMacAppearanceSettings() {
             <PanelLeftIcon aria-hidden="true" />
             <T>Sidebar &amp; Composer</T>
           </Tabs.Tab>
+          <Tabs.Tab value="focus" className={TAB_STYLE}>
+            <FocusIcon aria-hidden="true" />
+            <T>Focus</T>
+          </Tabs.Tab>
         </Tabs.List>
+        <Tabs.Panel value="focus">
+          <FocusSettings />
+        </Tabs.Panel>
         <Tabs.Panel value="gloss" keepMounted>
           <GlossSettings key={resetKey} active={navigation.view === "gloss"} />
         </Tabs.Panel>
         <Tabs.Panel value="ripple" keepMounted>
-          <RippleSettings key={resetKey} />
+          <RippleSettings key={resetKey} active={navigation.view === "ripple"} />
         </Tabs.Panel>
         <Tabs.Panel value="sidebar">
           <CustomSidebarAndComposerSettings />
@@ -149,6 +167,7 @@ export function CustomMacAppearanceSettings() {
           onReset={() => {
             resetCustom();
             resetGroupSmartPreferences();
+            setReading(DEFAULT_GLOSS_READING);
             setFormatter("colors");
             setGloss(DEFAULT_GLOSS_STYLE);
             setRipple({ switchMinutes: DEFAULT_RIPPLE_SWITCH_MINUTES });
@@ -162,7 +181,7 @@ export function CustomMacAppearanceSettings() {
   );
 }
 
-function RippleSettings() {
+function RippleSettings({ active }: { active: boolean }) {
   const gt = useGT();
   const messages = useMessages();
   const searchableSetting = useSearchableSetting();
@@ -188,7 +207,7 @@ function RippleSettings() {
         <SettingsRow
           {...searchableSetting("ripple-live-scene")}
           description={
-            live.automatic ? gt`Your choice lasts until the next scheduled switch.` : undefined
+            nextSwitchTime ? gt`Your choice lasts until the next scheduled switch.` : undefined
           }
           devicePreference
           control={
@@ -212,6 +231,9 @@ function RippleSettings() {
             </Select>
           }
         >
+          {active && (
+            <RippleSample scene={activeScene} label={messages(SCENE_LABELS[activeScene])} />
+          )}
           <div className="grid grid-cols-4 gap-2 py-3 @lg:grid-cols-10">
             {RIPPLE_SCENES.map((scene, index) => (
               <SharedTooltipTrigger
@@ -222,8 +244,15 @@ function RippleSettings() {
                     type="button"
                     aria-label={messages(SCENE_LABELS[scene])}
                     aria-pressed={scene === activeScene}
+                    data-scene-state={
+                      live.favorites?.includes(scene)
+                        ? "favorite"
+                        : live.excluded?.includes(scene)
+                          ? "excluded"
+                          : undefined
+                    }
                     onClick={() => chooseScene(scene)}
-                    className="relative aspect-[48/31] cursor-pointer rounded-md ring-1 ring-border/60 ring-inset outline-none hover:ring-foreground/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-pressed:ring-2 aria-pressed:ring-primary aria-pressed:ring-inset"
+                    className="relative data-[scene-state=excluded]:opacity-40 aspect-[48/31] cursor-pointer rounded-md ring-1 ring-border/60 ring-inset outline-none hover:ring-foreground/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-pressed:ring-2 aria-pressed:ring-primary aria-pressed:ring-inset"
                     style={{
                       backgroundImage: `url(${sceneSheet})`,
                       backgroundSize: `${SHEET_COLUMNS * 100}% ${SHEET_ROWS * 100}%`,
@@ -232,6 +261,12 @@ function RippleSettings() {
                   />
                 }
               >
+                {live.favorites?.includes(scene) && (
+                  <span
+                    className="absolute left-1 top-1 size-2 rounded-full bg-warning-foreground ring-1 ring-black/40"
+                    aria-hidden
+                  />
+                )}
                 {scene === activeScene ? (
                   <CheckIcon
                     aria-hidden="true"
@@ -257,6 +292,20 @@ function RippleSettings() {
             />
           }
         />
+        {live.automatic && (
+          <SettingsRow
+            {...searchableSetting("ripple-favorites")}
+            devicePreference
+            control={
+              <Switch
+                disabled={!live.favorites?.length}
+                checked={Boolean(live.favorites?.length && live.favoritesOnly)}
+                aria-label={gt`Rotate favorites only`}
+                onCheckedChange={(favoritesOnly) => setLive((prev) => ({ ...prev, favoritesOnly }))}
+              />
+            }
+          />
+        )}
         {live.automatic ? (
           <RippleScheduleEditor
             times={ripple.switchMinutes}
@@ -264,6 +313,7 @@ function RippleSettings() {
           />
         ) : null}
       </SettingsSection>
+      <RippleControls />
       <SettingsSection title={gt`Interactions`}>
         <SettingsRow
           {...searchableSetting("ripple-live-reactive")}

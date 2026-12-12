@@ -10,7 +10,8 @@ const sample = vi.hoisted(() =>
   vi.fn((_time: number, _pointer?: RipplePointer) => new Uint8Array(0)),
 );
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- Provides deterministic time for the canvas renderer.
-vi.mock(import("./scene"), () => ({
+vi.mock(import("./scene"), async (original) => ({
+  ...(await original()),
   createRippleScene: (id) => ({
     id,
     click,
@@ -108,5 +109,60 @@ it("passes only the allowed pointer input to the scene and never invents a click
     workspace.remove();
     if (previous !== null) localStorage.setItem(key, previous);
     else localStorage.removeItem(key);
+  }
+});
+
+it("slows idle rendering, wakes on interaction, and stops at zero intensity", () => {
+  using _timers = fakeTimers();
+  const el = document.createElement("div");
+  el.innerHTML = '<div style="width: 320px; height: 220px"><canvas></canvas></div>';
+  document.body.append(el);
+  const canvas = el.querySelector("canvas")!;
+  Object.defineProperty(canvas, "getContext", { value: () => ({ getExtension: () => null }) });
+  const key = "t3code:ripple-live-scenes";
+  const original = localStorage.getItem(key);
+  function configure(intensity: number, battery: boolean) {
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        automatic: false,
+        selection: null,
+        bubbles: false,
+        adaptive: true,
+        intensity,
+        battery,
+      }),
+    );
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+  }
+  function frames() {
+    const start = sample.mock.calls.length;
+    vi.advanceTimersByTime(1000);
+    return sample.mock.calls.length - start;
+  }
+  configure(100, false);
+  const stop = startRippleLive(canvas);
+  try {
+    const active = frames();
+    expect(active).toBeGreaterThan(20);
+    vi.advanceTimersByTime(5000);
+    const idle = frames();
+    expect(idle).toBeGreaterThan(0);
+    expect(idle).toBeLessThanOrEqual(11);
+    el.dispatchEvent(new Event("input"));
+    expect(frames()).toBeGreaterThan(20);
+    configure(100, true);
+    const battery = frames();
+    expect(battery).toBeGreaterThan(0);
+    expect(battery).toBeLessThanOrEqual(13);
+    configure(0, true);
+    expect(frames()).toBe(0);
+    configure(100, true);
+    expect(frames()).toBeGreaterThan(0);
+  } finally {
+    stop?.();
+    el.remove();
+    if (original === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, original);
   }
 });

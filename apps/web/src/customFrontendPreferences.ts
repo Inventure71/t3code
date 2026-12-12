@@ -20,6 +20,10 @@ const Preferences = Schema.Struct({
   smartGroupView: Schema.optionalKey(Schema.Boolean),
   stashScope: Schema.optionalKey(Schema.Literals(STASH_SCOPES)),
   keepLastVisitedInSmartView: Schema.optionalKey(Schema.Boolean),
+  focusSidebar: Schema.optionalKey(Schema.Boolean),
+  focusRipple: Schema.optionalKey(Schema.Boolean),
+  focusTools: Schema.optionalKey(Schema.Boolean),
+  focusReading: Schema.optionalKey(Schema.Boolean),
   warmGlossReplies: Schema.optionalKey(Schema.Boolean),
 });
 
@@ -36,6 +40,10 @@ const DEFAULT_CUSTOM_FRONTEND_PREFERENCES = {
   smartGroupView: true,
   stashScope: "project",
   keepLastVisitedInSmartView: true,
+  focusSidebar: true,
+  focusRipple: true,
+  focusTools: true,
+  focusReading: true,
   warmGlossReplies: true,
 } satisfies Required<PreferenceOverrides>;
 

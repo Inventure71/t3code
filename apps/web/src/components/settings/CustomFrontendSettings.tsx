@@ -1,5 +1,13 @@
 import { useState } from "react";
-import { RotateCcwIcon } from "lucide-react";
+import { toggleFocus, useFocusMode } from "../../customFocus";
+import { cn } from "../../lib/utils";
+import {
+  ActivityIcon,
+  ChevronDownIcon,
+  CircleHelpIcon,
+  ListTreeIcon,
+  RotateCcwIcon,
+} from "lucide-react";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -32,13 +40,14 @@ export function CustomSidebarAndComposerSettings() {
 
   return (
     <div className="space-y-5">
+      <SidebarSample />
       <SettingsSection title={gt`Working`}>
         <SettingsRow
           {...setting("custom-sidebar-urgent")}
           devicePreference
           control={
             <Switch
-              aria-label={gt`Show Urgent section`}
+              aria-label={gt`Show Needs you section`}
               checked={values.showUrgentThreads}
               onCheckedChange={(showUrgentThreads) => update({ showUrgentThreads })}
             />
@@ -193,8 +202,7 @@ export function ResetCustomPreferences({ onReset }: { readonly onReset: () => vo
             </AlertDialogTitle>
             <AlertDialogDescription>
               <T>
-                Restore the defaults for all three tabs on this Mac? Your stashes and message drafts
-                will stay.
+                Restore all custom settings on this Mac? Your stashes and message drafts will stay.
               </T>
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -215,5 +223,128 @@ export function ResetCustomPreferences({ onReset }: { readonly onReset: () => vo
         </AlertDialogPopup>
       </AlertDialog>
     </>
+  );
+}
+
+function SidebarSample() {
+  const gt = useGT();
+  const [values] = useCustomFrontendPreferences();
+  const showBelow = !values.workingInsideGroups;
+  const row = (title: string, active: boolean) => (
+    <div
+      className={cn(
+        "flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-xs",
+        active ? "bg-primary/10 text-foreground" : "text-muted-foreground",
+      )}
+    >
+      <div className="truncate">
+        {title}
+        {values.twoLineThreadPills && (
+          <div className="text-3xs text-muted-foreground">{gt`Desktop`}</div>
+        )}
+      </div>
+      {active && <ActivityIcon className="size-3.5 text-info-foreground" />}
+    </div>
+  );
+  const heading = (
+    <div className="flex items-center gap-1.5 rounded-lg bg-primary/10 px-2 py-1 text-xs font-medium text-primary">
+      <ChevronDownIcon className="size-3" />
+      {values.showThreadGroupIcons && <ListTreeIcon className="size-3.5" />}
+      {gt`Release notes`}
+      {values.showGroupRunningCounts && (
+        <span className="ms-auto flex items-center gap-1">
+          <ActivityIcon className="size-3" />1
+        </span>
+      )}
+    </div>
+  );
+  return (
+    <div
+      aria-label={gt`Sidebar preview`}
+      role="img"
+      className="grid gap-3 rounded-xl border border-border/70 bg-muted/25 p-3 @lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
+    >
+      <div className="space-y-1">
+        {values.showUrgentThreads && (
+          <div className="flex items-center gap-2 rounded-lg border border-border/60 px-2 py-1 text-xs">
+            <CircleHelpIcon className="size-3.5 text-info-foreground" />
+            {gt`Needs you`}
+          </div>
+        )}
+        {(!showBelow || values.keepWorkingGroupPlace) && heading}
+        {!showBelow && row(gt`Run tests`, true)}
+        {(!values.smartGroupView || values.keepLastVisitedInSmartView) &&
+          row(gt`Review changes`, false)}
+      </div>
+      <div className="space-y-1">
+        <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
+          {showBelow ? gt`Working` : gt`Sidebar preview`}
+        </div>
+        {showBelow && values.groupWorkingThreads && heading}
+        {showBelow ? (
+          row(gt`Run tests`, true)
+        ) : (
+          <div className="space-y-2 px-2 py-1 text-xs text-muted-foreground">
+            <div className="flex items-center gap-2">
+              <ActivityIcon className="size-3.5 text-info-foreground" />
+              {gt`Working`}
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="mx-1 size-1.5 rounded-full bg-warning" />
+              {gt`Waiting`}
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="mx-1 size-1.5 rounded-full bg-success" />
+              {gt`Completed`}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function FocusSettings() {
+  const gt = useGT();
+  const active = useFocusMode();
+  const [prefs, update] = useCustomFrontendPreferences();
+  const setting = useSearchableSetting();
+  const options = [
+    ["focusSidebar", gt`Hide inactive threads`],
+    ["focusRipple", gt`Dim Ripple`],
+    ["focusTools", gt`Hide intermediate work`],
+    ["focusReading", gt`Emphasize replies and composer`],
+  ] as const;
+  return (
+    <div className="space-y-5">
+      <SettingsSection title={gt`Focus`} hideTitle>
+        <SettingsRow
+          {...setting("custom-focus")}
+          description={gt`Needs you stays visible. Press ⌘⌥J to jump to the next request.`}
+          control={
+            <div className="flex items-center gap-3">
+              <kbd className="font-mono text-xs text-muted-foreground">⌘⌥F</kbd>
+              <Switch checked={active} onCheckedChange={toggleFocus} aria-label={gt`Focus mode`} />
+            </div>
+          }
+        />
+      </SettingsSection>
+      <SettingsSection title={gt`While focused`}>
+        {options.map(([key, label]) => (
+          <SettingsRow
+            key={key}
+            devicePreference
+            title={label}
+            control={
+              <Switch
+                checked={prefs[key]}
+                onCheckedChange={(v) => update({ [key]: v })}
+                aria-label={label}
+              />
+            }
+          />
+        ))}
+      </SettingsSection>
+    </div>
   );
 }

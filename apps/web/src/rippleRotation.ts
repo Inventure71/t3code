@@ -23,7 +23,7 @@ export const RIPPLE_SCENES = [
 
 export type RippleSceneId = (typeof RIPPLE_SCENES)[number];
 
-function shuffledScenes(seed: number) {
+function shuffledScenes(seed: number, scenes: readonly RippleSceneId[]) {
   // macOS awk uses BSD random(), initialized with 31 Park–Miller values.
   const state = new Uint32Array(31);
   state[0] = seed;
@@ -40,7 +40,7 @@ function shuffledScenes(seed: number) {
     return (value >>> 1) / 2_147_483_648;
   };
   for (let index = 0; index < 310; index++) random();
-  const order = [...RIPPLE_SCENES];
+  const order = [...scenes];
   for (let index = order.length - 1; index > 0; index--) {
     const swap = Math.floor(random() * (index + 1));
     [order[index], order[swap]] = [order[swap]!, order[index]!];
@@ -51,29 +51,36 @@ function shuffledScenes(seed: number) {
 const DAILY_SCENE_SLOTS = 8;
 const DAY_MS = 86_400_000;
 
-export function rippleDailyOrder(day: number) {
+export function rippleDailyOrder(
+  day: number,
+  scenes: readonly RippleSceneId[] = RIPPLE_SCENES,
+): RippleSceneId[] {
   const year = Math.floor(day / 10_000);
   const month = Math.floor(day / 100) % 100;
   const dayNumber = Date.UTC(year, month - 1, day % 100) / DAY_MS;
   const start = dayNumber * DAILY_SCENE_SLOTS;
-  const length = RIPPLE_SCENES.length;
+  const length = scenes.length;
+  if (length === 0) return rippleDailyOrder(day, RIPPLE_SCENES);
+  if (length <= 2)
+    return Array.from({ length: DAILY_SCENE_SLOTS }, (_, slot) => scenes[slot % length]!);
   let block = Math.floor(start / length);
-  let order = rotationBlock(block);
+  let order = rotationBlock(block, scenes);
 
   return Array.from({ length: DAILY_SCENE_SLOTS }, (_, slot) => {
     const nextBlock = Math.floor((start + slot) / length);
     if (nextBlock !== block) {
       block = nextBlock;
-      order = rotationBlock(block);
+      order = rotationBlock(block, scenes);
     }
     return order[(start + slot) % length]!;
   });
 }
 
-function rotationBlock(block: number) {
-  const order = shuffledScenes(block + 1);
+function rotationBlock(block: number, scenes: readonly RippleSceneId[]) {
+  const order = shuffledScenes(block + 1, scenes);
   // Swapping the first two leaves the previous block's final scene predictable.
-  if (order[0] === shuffledScenes(block).at(-1)) [order[0], order[1]] = [order[1]!, order[0]!];
+  if (order[0] === shuffledScenes(block, scenes).at(-1))
+    [order[0], order[1]] = [order[1]!, order[0]!];
   return order;
 }
 

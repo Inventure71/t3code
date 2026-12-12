@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import "../../index.css";
@@ -37,7 +37,7 @@ function withDefaultGlossStyle() {
   };
 }
 
-it("saves appearance preferences and rejects duplicate Ripple switch times", async () => {
+it("saves formatting and pointer preferences independently of the Ripple schedule", async () => {
   await using screen = await render(<CustomMacAppearanceSettings />);
 
   const formatter = screen.getByRole("combobox", { name: "Message formatting" });
@@ -66,7 +66,11 @@ it("saves appearance preferences and rejects duplicate Ripple switch times", asy
     expect(readRipplePointerMode()).toBe(mode);
     expect(readRippleSettings()).toEqual(previousRotation);
   }
-
+});
+it("switches scenes from the menu and the gallery", async () => {
+  await using screen = await render(<CustomMacAppearanceSettings />, {
+    router: "/#ripple-live-scene",
+  });
   const scenes = screen.getByRole("combobox", { name: "Scene" });
   await scenes.click();
   const menu = page.getByRole("listbox");
@@ -101,14 +105,19 @@ it("saves appearance preferences and rejects duplicate Ripple switch times", asy
     await expect.element(scenes).toHaveTextContent(label);
     expect(getRippleLiveScene()).toBe(id);
   }
-
+});
+it("keeps the active scene when pausing rotation and rejects duplicate switch times", async () => {
+  await using screen = await render(<CustomMacAppearanceSettings />, {
+    router: "/#ripple-live-auto",
+  });
+  const selected = getRippleLiveScene();
   const openSchedule = screen.getByRole("button", { name: "Edit schedule" });
   const automatic = screen.getByRole("switch", { name: "Auto-switch scenes" });
   await automatic.click();
   expect(readRippleLiveSettings().automatic).toBe(false);
   await expect.element(screen.getByText(/^Next switch at /)).not.toBeInTheDocument();
   await expect.element(openSchedule).not.toBeInTheDocument();
-  expect(getRippleLiveScene()).toBe("breakwater");
+  expect(getRippleLiveScene()).toBe(selected);
   await automatic.click();
   expect(readRippleLiveSettings().automatic).toBe(true);
   await expect.element(screen.getByText(/^Next switch at /)).toBeVisible();
@@ -229,6 +238,15 @@ it("compares the same example under saved and unsaved Gloss styles", async () =>
   await expect
     .element(after.getByText("December 15", { exact: true }))
     .toHaveAttribute("data-gloss-color", "purple");
+  expect(format).toHaveBeenCalledTimes(1);
+  const density = screen.getByRole("slider", { name: "Highlight density" });
+  density.element().focus();
+  await userEvent.keyboard("{Home}");
+  await expect.element(after.getByText("December 15", { exact: true })).not.toBeInTheDocument();
+  await userEvent.keyboard("{End}");
+  await expect
+    .element(after.getByText("December 15", { exact: true }))
+    .toHaveAttribute("title", "Dates");
   expect(format).toHaveBeenCalledTimes(1);
 
   await screen.getByRole("combobox", { name: "Gloss style" }).click();

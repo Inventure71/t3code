@@ -1,3 +1,5 @@
+import { isCustomMacFrontend } from "../../customMacFrontend";
+import { UnreadPreview } from "./CustomSidebar";
 import { resolveUrgentThreadRequest } from "../../threadAttention";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
@@ -306,6 +308,7 @@ function SidebarProviderStack(props: {
 }
 
 function SidebarThreadTooltip({
+  unread,
   thread,
   project,
   projectIconFallbacks,
@@ -321,6 +324,7 @@ function SidebarThreadTooltip({
   terminalStatus,
   terminalProcessCount,
 }: {
+  unread?: boolean;
   thread: SidebarThreadSummary;
   project: ProjectFaviconProject | null;
   projectIconFallbacks: ReadonlyArray<ProjectFaviconProject>;
@@ -363,6 +367,7 @@ function SidebarThreadTooltip({
           ) : null
         }
       >
+        {unread && <UnreadPreview threadRef={scopeThreadRef(thread.environmentId, thread.id)} />}
         {projectDisplayName ? (
           <div className="flex min-w-0 items-center gap-2">
             {project ? (
@@ -1045,6 +1050,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const detailsTooltip = (
     <SidebarThreadTooltip
       thread={checkoutThread}
+      unread={isCustomMacFrontend && isUnread && !props.preview}
       project={props.project}
       projectIconFallbacks={projectIconFallbacks}
       projectDisplayName={props.projectDisplayName}

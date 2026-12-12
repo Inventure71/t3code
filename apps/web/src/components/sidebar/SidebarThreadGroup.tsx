@@ -358,6 +358,7 @@ export function SidebarThreadGroup(props: {
   outline: Outline;
   accent?: CSSProperties | undefined;
   showIcon: boolean;
+  activity?: "waiting" | "working" | "finished" | undefined;
   runningCount?: number | undefined;
   canEdit: boolean;
   canSettle: boolean;
@@ -514,7 +515,7 @@ export function SidebarThreadGroup(props: {
           onClick={smartAvailable ? props.onToggleSmart : props.onToggle}
           className={cn(
             "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-1.5 text-left text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-            props.accent ? "hover:bg-thread-group/8" : "hover:bg-sidebar-row-hover",
+            props.accent ? "gap-1 px-1 hover:bg-thread-group/8" : "hover:bg-sidebar-row-hover",
             props.accent
               ? "text-thread-group"
               : active
@@ -528,16 +529,31 @@ export function SidebarThreadGroup(props: {
             />
           ) : null}
           {props.showIcon ? <ListTreeIcon aria-hidden className="size-4 shrink-0" /> : null}
-          <span
-            dir={textDirection(group.name)}
-            className={cn(
-              "min-w-0 flex-1",
-              props.accent ? "overflow-hidden text-clip whitespace-nowrap" : "truncate",
-            )}
-          >
+          <span dir={textDirection(group.name)} className={cn("min-w-0 flex-1", "truncate")}>
             {group.name}
           </span>
-          {dot ? (
+          {props.activity ? (
+            <span
+              key={props.activity}
+              role="img"
+              aria-label={
+                props.activity === "working"
+                  ? gt`Working`
+                  : props.activity === "waiting"
+                    ? gt`Needs you`
+                    : gt`Finished`
+              }
+              data-group-activity={props.activity}
+              className={cn(
+                "size-1.5 shrink-0 rounded-full",
+                props.activity === "working"
+                  ? "bg-info"
+                  : props.activity === "waiting"
+                    ? "bg-warning"
+                    : "bg-success",
+              )}
+            />
+          ) : dot ? (
             <span
               className={cn(
                 "size-1.5 rounded-full",

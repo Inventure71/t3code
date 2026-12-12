@@ -4422,6 +4422,11 @@ export default function ChatView(props: ChatViewProps) {
                                     ? EMPTY_COMPOSER_BANNER_ITEMS
                                     : composerBannerItems
                                 }
+                                contextPercent={
+                                  freshSessionPending || pendingHandoff !== null
+                                    ? null
+                                    : (activeContextWindow?.usedPercentage ?? null)
+                                }
                                 resumeCompactionTokens={resumeCompactionTokens}
                                 keepFullHistory={keepFullHistory}
                                 onToggleKeepFullHistory={toggleKeepFullHistoryStable}

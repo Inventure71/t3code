@@ -25,6 +25,9 @@
 }
 
 [data-ripple-live-background] {
+  html[data-focus-dim] & {
+    --focus-ripple-level: 0.24;
+  }
   --ripple-wash: #ede8dd;
   --ripple-opacity: 0.114;
   background: var(--ripple-wash);
@@ -44,7 +47,10 @@
   }
 
   & > canvas {
-    opacity: var(--ripple-opacity);
+    opacity: calc(var(--ripple-opacity) * var(--ripple-strength, 1) * var(--focus-ripple-level, 1));
+    @media (prefers-reduced-motion: no-preference) {
+      transition: opacity 220ms ease;
+    }
 
     &:not([data-painted]) {
       visibility: hidden;

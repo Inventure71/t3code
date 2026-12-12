@@ -5,7 +5,7 @@ import {
   subscribeToRippleLiveScene,
 } from "../rippleLivePreferences";
 import { createRippleGrid } from "./grid";
-import { createRippleScene } from "./scene";
+import { createRippleScene, PALETTES } from "./scene";
 import type { RipplePointer } from "./scenes/types";
 import { createGlyphAtlas, createRenderer } from "./renderer";
 import { createSurfaceEdges } from "./surfaceEdges";
@@ -16,9 +16,15 @@ const RESIZE_SETTLE_MS = 120;
 const MAX_POINTER_SPEED = 1600;
 /** A sliver left beside a wide right panel is not worth animating. */
 const MIN_STAGE_WIDTH = 96;
+// The settings preview owns the simulation while the chat is behind its dialog.
+let previewCount = 0;
+const backgrounds = new Set<() => void>();
 const PASSIVE_CAPTURE = { passive: true, capture: true } as const;
 
-export function startRippleLive(canvas: HTMLCanvasElement): (() => void) | undefined {
+export function startRippleLive(
+  canvas: HTMLCanvasElement,
+  preview = false,
+): (() => void) | undefined {
   const layer = canvas.parentElement;
   const workspace = layer?.parentElement;
   if (!layer || !workspace) return;
@@ -35,7 +41,7 @@ export function startRippleLive(canvas: HTMLCanvasElement): (() => void) | undef
   const atlas = createGlyphAtlas();
   if (!atlas) return;
   let renderer = createRenderer(gl, atlas);
-  const edges = createSurfaceEdges(workspace, restage);
+  const edges = createSurfaceEdges(workspace, restage, preview);
   let layerSize = layer.getBoundingClientRect();
   let bounds = measureStage();
   let grid = createRippleGrid(bounds.width, bounds.height);
@@ -43,6 +49,19 @@ export function startRippleLive(canvas: HTMLCanvasElement): (() => void) | undef
   const scene = createRippleScene(getRippleLiveScene(), grid);
   let typingWake: ReturnType<typeof createTypingWake> | undefined;
   let preferences = readRippleLiveSettings();
+  let lastInput = performance.now();
+  function wake() {
+    lastInput = performance.now();
+  }
+  function appearance() {
+    const intensity = (preferences.intensity ?? 100) / 100;
+    layer!.style.setProperty("--ripple-strength", String(intensity));
+    if (preview) wake();
+    if (!preview) {
+      const color = PALETTES[scene.id];
+      workspace!.style.setProperty("--workspace-tint", `rgb(${color.slice(3, 6).join(" ")})`);
+    }
+  }
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const pointer = { x: 0, y: 0, present: false, dirty: false, dragging: false };
   const press = { x: 0, y: 0, pending: false };
@@ -55,6 +74,7 @@ export function startRippleLive(canvas: HTMLCanvasElement): (() => void) | undef
   let timer: ReturnType<typeof setTimeout> | undefined;
   let resizeTimer: ReturnType<typeof setTimeout> | undefined;
   let running = false;
+  let visible = true;
   let pointerListeners: AbortController | undefined;
   let pointerMode = readRipplePointerMode();
 
@@ -69,8 +89,9 @@ export function startRippleLive(canvas: HTMLCanvasElement): (() => void) | undef
   }
 
   function locate(clientX: number, clientY: number, point: { x: number; y: number }) {
-    const x = clientX - bounds.left;
-    const y = clientY - bounds.top;
+    const origin = preview ? layer!.getBoundingClientRect() : bounds;
+    const x = clientX - origin.left;
+    const y = clientY - origin.top;
     if (x < 0 || y < 0 || x >= bounds.width || y >= bounds.height) return false;
     point.x = (x * grid.width) / bounds.width;
     point.y = (y * grid.height) / bounds.height;
@@ -87,14 +108,17 @@ export function startRippleLive(canvas: HTMLCanvasElement): (() => void) | undef
       leave();
       return;
     }
+    wake();
     pointer.dragging = (event.buttons & 1) !== 0;
     pointer.present = true;
     pointer.dirty = true;
   }
 
   function click(event: PointerEvent) {
-    if (event.isPrimary && event.button === 0 && locate(event.clientX, event.clientY, press))
+    if (event.isPrimary && event.button === 0 && locate(event.clientX, event.clientY, press)) {
       press.pending = true;
+      wake();
+    }
   }
 
   function finishDrag(event: PointerEvent) {
@@ -136,7 +160,7 @@ export function startRippleLive(canvas: HTMLCanvasElement): (() => void) | undef
     const density = scene.sample(
       time,
       tracked,
-      edges.sample(bounds, grid, preferences.bubbles),
+      edges.sample(bounds, grid, preview || preferences.bubbles),
       edges.revision,
     );
     renderer.draw(density, scene.palette, grid);
@@ -163,7 +187,15 @@ export function startRippleLive(canvas: HTMLCanvasElement): (() => void) | undef
       scene.type(typing.x, typing.y, typing.strength);
     paint();
     if (!running) return;
-    deadline = Math.max(deadline + FRAME_MS, now);
+    const idle = preferences.adaptive && now - lastInput > 5000;
+    const interval = preferences.battery
+      ? idle
+        ? 1000 / 6
+        : 1000 / 12
+      : idle
+        ? 1000 / 10
+        : FRAME_MS;
+    deadline = Math.max(deadline + interval, now);
     schedule(performance.now());
   }
 
@@ -210,7 +242,7 @@ export function startRippleLive(canvas: HTMLCanvasElement): (() => void) | undef
   }
 
   function syncWorkspaceEffects() {
-    if (running && preferences.typing) {
+    if (running && (preview || preferences.typing)) {
       typingWake ??= createTypingWake(workspace!);
     } else {
       typingWake?.dispose();
@@ -221,14 +253,18 @@ export function startRippleLive(canvas: HTMLCanvasElement): (() => void) | undef
   function syncScene() {
     scene.select(getRippleLiveScene(), time, running);
     preferences = readRippleLiveSettings();
+    appearance();
     syncWorkspaceEffects();
-    if (motion.matches) sync();
+    sync();
   }
 
   function sync() {
     if (
       !renderer ||
       document.hidden ||
+      !visible ||
+      (!preview && previewCount > 0) ||
+      preferences.intensity === 0 ||
       resizeTimer !== undefined ||
       !bounds.width ||
       !bounds.height
@@ -307,7 +343,13 @@ export function startRippleLive(canvas: HTMLCanvasElement): (() => void) | undef
     sync();
   }
 
-  // This callback paints the canvas directly and does not schedule React state.
+  const visibility = preview
+    ? new IntersectionObserver((entries) => {
+        visible = entries.some((entry) => entry.isIntersecting);
+        sync();
+      })
+    : null;
+  visibility?.observe(layer);
   // oxlint-disable-next-line t3code/no-raw-resize-observer -- imperative canvas sizing.
   const observer = new ResizeObserver(resize);
   observer.observe(layer);
@@ -315,15 +357,32 @@ export function startRippleLive(canvas: HTMLCanvasElement): (() => void) | undef
   canvas.addEventListener("webglcontextrestored", contextRestored);
   document.addEventListener("visibilitychange", sync);
   motion.addEventListener("change", sync);
+  workspace.addEventListener("wheel", wake, PASSIVE_CAPTURE);
+  workspace.addEventListener("input", wake, PASSIVE_CAPTURE);
+  workspace.addEventListener("pointerdown", wake, PASSIVE_CAPTURE);
+  if (preview) {
+    previewCount++;
+    for (const refresh of backgrounds) refresh();
+  } else backgrounds.add(sync);
   const unsubscribeReactive = subscribeRipplePointerMode(syncPointerInputs);
   const unsubscribeScene = subscribeToRippleLiveScene(syncScene);
   sync();
 
   return () => {
     clearTimeout(resizeTimer);
+    workspace.removeEventListener("wheel", wake, true);
+    workspace.removeEventListener("input", wake, true);
+    workspace.removeEventListener("pointerdown", wake, true);
+    if (!preview) workspace.style.removeProperty("--workspace-tint");
+    layer.style.removeProperty("--ripple-strength");
     unsubscribeReactive();
     unsubscribeScene();
     stop();
+    if (preview) {
+      previewCount--;
+      for (const refresh of backgrounds) refresh();
+    } else backgrounds.delete(sync);
+    visibility?.disconnect();
     observer.disconnect();
     canvas.removeEventListener("webglcontextlost", contextLost);
     canvas.removeEventListener("webglcontextrestored", contextRestored);

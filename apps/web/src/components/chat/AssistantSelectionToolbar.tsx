@@ -1,3 +1,4 @@
+import { SavePassage } from "./ReadingTools";
 import { useAtomValue } from "@effect/atom-react";
 import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
@@ -278,6 +279,15 @@ export function AssistantSelectionToolbar({
             : gt({ context: "verb, button that quotes the selected text" })`Cite`}
         </Button>
       ) : null}
+      {!tooLong && (
+        <SavePassage
+          citation={selection.citation}
+          dismiss={() => {
+            view.getSelection()?.removeAllRanges();
+            dismiss();
+          }}
+        />
+      )}
       {onAskInSideChat ? (
         <Button type="button" size="sm" variant="ghost" disabled={tooLong} onClick={askInSideChat}>
           <MessagesSquareIcon aria-hidden="true" />

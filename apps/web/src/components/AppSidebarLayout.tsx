@@ -42,6 +42,7 @@ import {
 import { isCustomMacFrontend } from "../customMacFrontend";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
+import { CustomWorkspace } from "./CustomWorkspace";
 import { RippleLiveBackground } from "./RippleLiveBackground";
 import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
@@ -483,7 +484,12 @@ export function AppSidebarLayout({
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >
-        {isCustomMacFrontend ? <RippleLiveBackground /> : null}
+        {isCustomMacFrontend ? (
+          <>
+            <CustomWorkspace />
+            <RippleLiveBackground />
+          </>
+        ) : null}
         {showSidebar ? (
           <>
             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />

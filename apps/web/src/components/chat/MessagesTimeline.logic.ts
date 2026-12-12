@@ -1,3 +1,4 @@
+import { isCustomMacFrontend } from "../../customMacFrontend";
 import * as DateTime from "effect/DateTime";
 import { msg, plural, part } from "gt-react";
 import {
@@ -649,6 +650,7 @@ type MessagesTimelineRowContent =
   | {
       kind: "turn-fold";
       agents?: TurnAgents | undefined;
+      workCount?: number;
       deferredWorkItemIds?: ReadonlyArray<string>;
       id: string;
       createdAt: string;
@@ -2332,6 +2334,13 @@ export function deriveMessagesTimelineRows(
         runId: turnFold.runId,
         label: turnFold.label,
         agents: agentsByRun.get(turnFold.runId),
+        ...(isCustomMacFrontend
+          ? {
+              workCount: Array.from(turnFold.hiddenEntryIds).filter(
+                (id) => timelineEntryById.get(id)?.kind === "work",
+              ).length,
+            }
+          : {}),
         expanded,
       });
     }
@@ -3240,6 +3249,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       return (
         a.createdAt === bf.createdAt &&
         a.label === bf.label &&
+        (a.kind !== "turn-fold" || bf.kind !== "turn-fold" || a.workCount === bf.workCount) &&
         a.expanded === bf.expanded &&
         (a.kind !== "turn-fold" || (bf.kind === "turn-fold" && shallow(a.agents, bf.agents))) &&
         anchors.length === nextAnchors.length &&

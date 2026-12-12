@@ -98,7 +98,14 @@ export function resolveUrgentThreadRequest(thread: AttentionThread): AttentionTa
   // The server exposes both secure request cards and runtime questions as user_input.
   const request = thread.source.pendingRuntimeRequest;
   if (request?.kind !== "user_input" && thread.pendingSubagentRequest !== "user_input") {
-    return null;
+    const candidate = resolveAttentionTarget(thread);
+    return candidate &&
+      (candidate.kind === "approval" ||
+        candidate.kind === "failed" ||
+        candidate.kind === "limited" ||
+        candidate.kind === "input")
+      ? candidate
+      : null;
   }
   return {
     kind: "input",

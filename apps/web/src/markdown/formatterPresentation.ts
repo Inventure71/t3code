@@ -1,9 +1,12 @@
 import type { ElementContent, Root, Text } from "hast";
+import { labels } from "./glossLabels";
+import { m } from "../i18n/messages";
 import { useEffect, useState } from "react";
 
 import {
   readFormatterAppearance,
-  useMessageFormatterAppearance,
+  useMessageReading,
+  readGlossReading,
 } from "../customAppearancePreferences";
 import { isCustomMacFrontend } from "../customMacFrontend";
 import {
@@ -27,7 +30,10 @@ import { glossMarkdownRanges, isGlossProseElement } from "./glossMarkdownRanges"
 const MAX_TEXT_BYTES = 64 * 1024;
 const schedule = createGlossQueue({
   format: (text, style) => requestGlossSpans(text, JSON.parse(style) as GlossRequestStyle),
-  currentStyle: () => (readFormatterAppearance() === "off" ? null : serializedGlossStyle()),
+  currentStyle: () =>
+    readFormatterAppearance() === "off" && ["off", "inherit"].includes(readGlossReading().prompts)
+      ? null
+      : serializedGlossStyle(),
   status: getGlossStatus,
   revision: glossModelRevision,
 });
@@ -44,7 +50,7 @@ export function prefetchCompletedGlossReply(
   text: string,
   priority: Exclude<GlossPriority, "visible"> = "arrival",
 ) {
-  if (readFormatterAppearance() !== "off" && analyzable(text)) {
+  if (readFormatterAppearance() !== "off" && readGlossReading().density > 0 && analyzable(text)) {
     return schedule(text, serializedGlossStyle(), priority);
   }
 }
@@ -54,6 +60,21 @@ const entities = ["amount", "person", "date", "place", "org_product", "term", "s
 const grammar = ["subject", "verb", "object", "complement"];
 const outcomePriority = [...outcomes, ...entities, ...grammar];
 const entityPriority = [...entities, ...outcomes, ...grammar];
+
+function limitedSpans(spans: readonly GlossSpan[], density: number) {
+  if (density >= 100) return spans;
+  if (!density) return [];
+  const importance = (span: GlossSpan) =>
+    outcomes.includes(span.label) || span.label === "key"
+      ? 0
+      : entities.includes(span.label)
+        ? 1
+        : 2;
+  return spans
+    .toSorted((a, b) => importance(a) - importance(b))
+    .slice(0, Math.ceil((spans.length * density) / 100))
+    .sort((a, b) => a.start - b.start);
+}
 
 function styleLeaf(
   node: Text,
@@ -88,11 +109,17 @@ function styleLeaf(
       .sort((a, b) => rank(a.label) - rank(b.label))[0];
     const isHighlight = tint?.color?.startsWith("highlight-") ?? false;
     const color = isHighlight ? tint?.color?.slice("highlight-".length) : tint?.color;
+    const category = tint?.label ?? covering[0]?.label ?? "";
+    const title = Object.hasOwn(labels, category)
+      ? m(labels[category as keyof typeof labels])
+      : "Gloss";
     return emphasis || color || italic || strike || dim
       ? {
           type: "element",
           tagName: "span",
           properties: {
+            dataGlossLabel: category,
+            title,
             dataGlossColor: color,
             ...(color && (highlights || isHighlight) ? { dataGlossHighlight: "true" } : {}),
             ...(emphasis ? { dataGlossEmphasis: "true" } : {}),
@@ -132,24 +159,20 @@ function decorate(
   return { ...tree, children: tree.children.flatMap((node) => style(node, false)) };
 }
 
-export async function previewGlossStyle(
-  sample: string,
-  style: GlossStyle,
-  highlights: boolean,
-): Promise<Root | null> {
-  const node: Text = { type: "text", value: sample };
-  const tree: Root = { type: "root", children: [node] };
+export async function previewGlossStyle(sample: string, style: GlossStyle) {
   try {
     const resolved = resolveGlossStyle(style);
     const spans = await requestGlossSpans(sample, resolved);
-    return spans && spans !== glossUnavailable
-      ? decorate(
-          tree,
-          new Map([[node, spans]]),
-          highlights,
-          resolved.settings.outcomeFirst !== false,
-        )
-      : null;
+    if (!spans || spans === glossUnavailable) return null;
+    const node: Text = { type: "text", value: sample };
+    const tree: Root = { type: "root", children: [node] };
+    return (highlights: boolean, density: number) =>
+      decorate(
+        tree,
+        new Map([[node, limitedSpans(spans, density)]]),
+        highlights,
+        resolved.settings.outcomeFirst !== false,
+      );
   } catch {
     return null;
   }
@@ -160,9 +183,10 @@ export function useFormatterPresentation(
   tree: Root,
   enabled: boolean,
   allowText?: (text: string) => boolean,
+  prompt = false,
 ): Root {
-  const appearance = useMessageFormatterAppearance(enabled && isCustomMacFrontend);
-  const styleKey = useMessageGlossStyle(appearance !== "off");
+  const { appearance, density } = useMessageReading(enabled && isCustomMacFrontend, prompt);
+  const styleKey = useMessageGlossStyle(appearance !== "off" && density > 0);
   const revision = useGlossModelRevision(Boolean(styleKey));
   const [presented, setPresented] = useState<{
     revision: number;
@@ -170,6 +194,7 @@ export function useFormatterPresentation(
     text: string;
     leaves: ReadonlyMap<Text, readonly GlossSpan[]>;
     styleKey: string;
+    density: number;
   } | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Receives settled results from the local Gloss service.
   useEffect(() => {
@@ -178,19 +203,20 @@ export function useFormatterPresentation(
     const job = schedule(text, styleKey, "visible");
     void job.result.then((spans) => {
       if (current && spans?.length) {
-        const leaves = glossMarkdownRanges(text, tree, spans);
-        setPresented({ source: tree, text, leaves, styleKey, revision });
+        const leaves = glossMarkdownRanges(text, tree, limitedSpans(spans, density));
+        setPresented({ source: tree, text, leaves, styleKey, revision, density });
       }
     });
     return () => {
       current = false;
       job.cancel();
     };
-  }, [styleKey, text, tree, revision]);
+  }, [styleKey, text, tree, revision, density]);
   if (
     appearance === "off" ||
     presented?.source !== tree ||
     presented.revision !== revision ||
+    presented.density !== density ||
     presented.text !== text ||
     presented.styleKey !== styleKey
   )

@@ -38,7 +38,7 @@ export const subscribeFormatter = (onChange: () => void) =>
 const noSubscription = () => () => {};
 const formatterOff = () => "off" as const;
 
-export function useMessageFormatterAppearance(active: boolean): FormatterAppearance {
+function useMessageFormatterAppearance(active: boolean): FormatterAppearance {
   const snapshot = active ? readFormatterAppearance : formatterOff;
   return useSyncExternalStore(active ? subscribeFormatter : noSubscription, snapshot, formatterOff);
 }
@@ -96,4 +96,38 @@ export function subscribeRippleSettings(onChange: () => void) {
 
 export function useRippleSettings() {
   return useLocalStorage(RIPPLE_ROTATION_STORAGE_KEY, DEFAULT_RIPPLE_SETTINGS, RippleSettings);
+}
+
+const READING_KEY = "t3code:gloss-reading";
+const GlossReading = Schema.Struct({
+  prompts: Schema.Literals(["inherit", "colors", "highlights", "off"]),
+  density: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
+});
+export type GlossReading = typeof GlossReading.Type;
+export const DEFAULT_GLOSS_READING: GlossReading = { prompts: "inherit", density: 100 };
+export function useGlossReading() {
+  return useLocalStorage(READING_KEY, DEFAULT_GLOSS_READING, GlossReading);
+}
+export function readGlossReading() {
+  return readLocalStorageValue(READING_KEY, DEFAULT_GLOSS_READING, GlossReading);
+}
+const subscribeReading = (notify: () => void) => subscribeLocalStorageKey(READING_KEY, notify);
+const readDensity = () => readGlossReading().density;
+const readPrompts = () => readGlossReading().prompts;
+const inherit = () => "inherit" as const;
+const full = () => 100;
+
+export function useMessageReading(active: boolean, prompt: boolean) {
+  const appearance = useMessageFormatterAppearance(active);
+  const mode = useSyncExternalStore(
+    active && prompt ? subscribeReading : noSubscription,
+    active && prompt ? readPrompts : inherit,
+    inherit,
+  );
+  const density = useSyncExternalStore(
+    active ? subscribeReading : noSubscription,
+    active ? readDensity : full,
+    full,
+  );
+  return { appearance: mode === "inherit" ? appearance : mode, density };
 }

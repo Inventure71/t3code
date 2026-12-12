@@ -68,9 +68,13 @@ interface TimelineGeometry {
  * which move with the scroll position, and fixed cards such as the composer.
  * It also tracks the docked right panel, whose edge bounds the scene.
  */
-export function createSurfaceEdges(workspace: HTMLElement, onPanelChange: () => void) {
+export function createSurfaceEdges(
+  workspace: HTMLElement,
+  onPanelChange: () => void,
+  preview = false,
+) {
   const mask = new Uint8Array(MAX_GRID_CELLS);
-  const root = workspace.ownerDocument.body;
+  const root = preview ? workspace : workspace.ownerDocument.body;
   let timelines: TimelineGeometry[] = [];
   let fixed: DOMRect[] = [];
   let panel: Element | null = null;
@@ -189,9 +193,15 @@ export function createSurfaceEdges(workspace: HTMLElement, onPanelChange: () => 
     }
     const nextFixed: DOMRect[] = [];
     for (const card of root.querySelectorAll(FIXED)) {
+      if (!preview && card.closest("[data-scene-sample]")) continue;
       track(card, nextObserved, nextPositioned);
       const box = card.getBoundingClientRect();
-      if (box.width && box.height) nextFixed.push(box);
+      if (preview) {
+        const origin = workspace.getBoundingClientRect();
+        nextFixed.push(
+          new DOMRect(box.left - origin.left, box.top - origin.top, box.width, box.height),
+        );
+      } else if (box.width && box.height) nextFixed.push(box);
     }
     for (const element of observed) if (!nextObserved.has(element)) resize.unobserve(element);
     for (const element of nextObserved) if (!observed.has(element)) resize.observe(element);
@@ -242,8 +252,8 @@ export function createSurfaceEdges(workspace: HTMLElement, onPanelChange: () => 
       r: number,
       b: number,
     ) {
-      const x = (box.left - bounds.left - dx) * scaleX;
-      const y = (box.top - bounds.top - dy) * scaleY;
+      const x = (box.left - (preview ? 0 : bounds.left) - dx) * scaleX;
+      const y = (box.top - (preview ? 0 : bounds.top) - dy) * scaleY;
       const boxWidth = box.width * scaleX;
       const boxHeight = box.height * scaleY;
       if (!boxWidth || !boxHeight || x > r || y > b || x + boxWidth < l || y + boxHeight < t)

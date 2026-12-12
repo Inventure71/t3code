@@ -1,3 +1,6 @@
+import { FocusIcon, ListChecksIcon } from "lucide-react";
+import { toggleFocus, nextAttention } from "../customFocus";
+import { isCustomMacFrontend } from "../customMacFrontend";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -2072,6 +2075,24 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  if (isCustomMacFrontend) {
+    actionItems.push({
+      kind: "action",
+      value: "action:custom-focus",
+      title: gt`Toggle Focus mode`,
+      searchTerms: ["focus", "reading"],
+      icon: <FocusIcon className={ITEM_ICON_CLASS} />,
+      run: async () => toggleFocus(),
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:custom-attention",
+      title: gt`Next thread that needs you`,
+      searchTerms: ["urgent", "approval", "input"],
+      icon: <ListChecksIcon className={ITEM_ICON_CLASS} />,
+      run: async () => nextAttention(),
+    });
+  }
   actionItems.push({
     kind: "action",
     value: "action:settings",

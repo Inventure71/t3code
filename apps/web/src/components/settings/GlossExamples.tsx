@@ -1,10 +1,11 @@
 import { Fragment, useEffect, useState } from "react";
 import { jsx, jsxs } from "react/jsx-runtime";
 import { toJsxRuntime } from "hast-util-to-jsx-runtime";
-import type { Root } from "hast";
 import { msg, T, useGT, useMessages } from "gt-react";
 
-import type { useFormatterSettings } from "../../customAppearancePreferences";
+import { recentGlossExample } from "../../markdown/glossConversation";
+import { markdownPlainText } from "../chat/timelineMinimapItems";
+import type { useFormatterSettings, GlossReading } from "../../customAppearancePreferences";
 import type { GlossStyle } from "../../glossPreferences";
 import { useGlossModelRevision } from "../../markdown/glossClient";
 import { previewGlossStyle } from "../../markdown/formatterPresentation";
@@ -15,6 +16,7 @@ import { Columns2Icon, EyeIcon, TextQuoteIcon } from "lucide-react";
 export type GlossSelection = {
   appearance: ReturnType<typeof useFormatterSettings>[0];
   style: GlossStyle;
+  reading: GlossReading;
 };
 
 const examples = {
@@ -36,7 +38,8 @@ const examples = {
   },
 } as const;
 type Example = keyof typeof examples;
-type ExampleCache = Map<string, Promise<Root | null>>;
+type Preview = ReturnType<typeof previewGlossStyle>;
+type ExampleCache = Map<string, Preview>;
 
 function GlossExampleNote({
   sample,
@@ -53,11 +56,14 @@ function GlossExampleNote({
 }) {
   const gt = useGT();
   const model = useGlossModelRevision(revision !== null);
-  const key = JSON.stringify([sample, selection.style, selection.appearance, model]);
-  const enabled = revision !== null && selection.appearance !== "off";
-  const [result, setResult] = useState<{ key: string; revision: number; tree: Root | null } | null>(
-    null,
-  );
+  const key = JSON.stringify([sample, selection.style, model]);
+  const enabled =
+    revision !== null && selection.appearance !== "off" && selection.reading.density > 0;
+  const [result, setResult] = useState<{
+    key: string;
+    revision: number;
+    paint: Awaited<Preview>;
+  } | null>(null);
   const current = enabled && result?.key === key && result.revision === revision ? result : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Synchronizes the selected example with Gloss without submitting each intermediate draft.
   useEffect(() => {
@@ -67,20 +73,16 @@ function GlossExampleNote({
       () => {
         let request = cache.get(key);
         if (!request) {
-          const [text, style, mode] = JSON.parse(key) as [
-            string,
-            GlossStyle,
-            GlossSelection["appearance"],
-          ];
-          request = previewGlossStyle(text, style, mode === "highlights");
+          const [text, style] = JSON.parse(key) as [string, GlossStyle];
+          request = previewGlossStyle(text, style);
           cache.set(key, request);
           if (cache.size > 24) cache.delete(cache.keys().next().value!);
-          void request.then((tree) => {
-            if (!tree && cache.get(key) === request) cache.delete(key);
+          void request.then((paint) => {
+            if (!paint && cache.get(key) === request) cache.delete(key);
           });
         }
-        void request.then((tree) => {
-          if (active) setResult({ key, revision, tree });
+        void request.then((paint) => {
+          if (active) setResult({ key, revision, paint });
         });
       },
       cache.has(key) ? 0 : 160,
@@ -96,11 +98,16 @@ function GlossExampleNote({
       {title ? <h4 className="mb-1.5 text-xs font-medium text-muted-foreground">{title}</h4> : null}
       <div
         aria-busy={enabled && !current}
-        className="chat-markdown flex-1 rounded-lg border border-border/60 bg-background/80 px-4 py-3.5 text-base leading-7 text-pretty whitespace-pre-wrap"
+        className="chat-markdown max-h-56 overflow-y-auto flex-1 rounded-lg border border-border/60 bg-background/80 px-4 py-3.5 text-base leading-7 text-pretty whitespace-pre-wrap"
       >
-        {current?.tree ? toJsxRuntime(current.tree, { Fragment, jsx, jsxs }) : sample}
+        {current?.paint
+          ? toJsxRuntime(
+              current.paint(selection.appearance === "highlights", selection.reading.density),
+              { Fragment, jsx, jsxs },
+            )
+          : sample}
       </div>
-      {current?.tree === null ? (
+      {current?.paint === null ? (
         <p
           role="status"
           className="mt-1 text-xs text-muted-foreground"
@@ -121,11 +128,18 @@ export function GlossExamples({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const [example, setExample] = useState<Example>("medium");
+  const [example, setExample] = useState<Example | "prompt" | "reply">("medium");
+  const [recent, setRecent] = useState<ReturnType<typeof recentGlossExample>>();
+  const original = example === "prompt" || example === "reply";
+  function preview(selection: GlossSelection) {
+    return example === "prompt" && selection.reading.prompts !== "inherit"
+      ? { ...selection, appearance: selection.reading.prompts }
+      : selection;
+  }
   const [comparing, setComparing] = useState(false);
   const [revision, setRevision] = useState<number | null>(null);
   const [cache] = useState<ExampleCache>(() => new Map());
-  const sample = m(examples[example].text);
+  const sample = original ? (recent?.[example] ?? "") : m(examples[example].text);
 
   return (
     <div className="mx-4 rounded-xl border border-border/60 bg-muted/35 p-3">
@@ -134,13 +148,39 @@ export function GlossExamples({
           <TextQuoteIcon aria-hidden="true" className="me-1 size-4 text-muted-foreground" />
           <h3 className="text-sm font-medium">{gt`Example note`}</h3>
           <Select
+            onOpenChange={(open) => {
+              if (!open) return;
+              const latest = recentGlossExample();
+              if (latest) {
+                const excerpt = (value: string) =>
+                  value
+                    .split(/\n{2,}/)
+                    .slice(0, 5)
+                    .map((block) => markdownPlainText(block))
+                    .filter(Boolean)
+                    .join("\n\n");
+                setRecent({ prompt: excerpt(latest.prompt), reply: excerpt(latest.reply) });
+              }
+            }}
             value={example}
             onValueChange={(value) => {
+              if (value === "prompt" || value === "reply") {
+                setExample(value);
+                setRevision(null);
+                setComparing(false);
+                return;
+              }
               if (value === "short" || value === "medium" || value === "long") setExample(value);
             }}
           >
             <SelectTrigger variant="ghost" size="compact" aria-label={gt`Example length`}>
-              <SelectValue>{m(examples[example].title)}</SelectValue>
+              <SelectValue>
+                {example === "prompt"
+                  ? gt`Last prompt`
+                  : example === "reply"
+                    ? gt`Last reply`
+                    : m(examples[example].title)}
+              </SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
               {(["short", "medium", "long"] as const).map((value) => (
@@ -148,6 +188,8 @@ export function GlossExamples({
                   {m(examples[value].title)}
                 </SelectItem>
               ))}
+              {recent?.prompt && <SelectItem value="prompt">{gt`Last prompt`}</SelectItem>}
+              {recent?.reply && <SelectItem value="reply">{gt`Last reply`}</SelectItem>}
             </SelectPopup>
           </Select>
         </div>
@@ -171,7 +213,7 @@ export function GlossExamples({
               type="button"
               size="compact"
               variant="default"
-              disabled={draft.appearance === "off"}
+              disabled={preview(draft).appearance === "off"}
               onClick={() => setRevision((value) => (value ?? 0) + 1)}
             >
               <EyeIcon aria-hidden="true" />
@@ -183,7 +225,7 @@ export function GlossExamples({
       <div className={comparing ? "grid gap-3 @xl:grid-cols-2" : undefined}>
         <GlossExampleNote
           sample={sample}
-          selection={comparing ? saved : draft}
+          selection={preview(comparing ? saved : draft)}
           title={comparing ? gt`Saved style` : undefined}
           revision={revision}
           cache={cache}
@@ -191,7 +233,7 @@ export function GlossExamples({
         {comparing ? (
           <GlossExampleNote
             sample={sample}
-            selection={draft}
+            selection={preview(draft)}
             title={gt`Draft style`}
             revision={revision}
             cache={cache}

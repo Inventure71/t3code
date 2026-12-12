@@ -2330,12 +2330,14 @@ const MarkdownSource = memo(function MarkdownSource({
   text,
   markdown,
   cache,
+  prompt,
   formatterPresentation,
 }: {
   text: string;
   markdown: WordsHastOptions;
   /** The text will not change again; streamed text would only fill the cache with prefixes. */
   cache: boolean;
+  prompt: boolean;
   formatterPresentation: boolean;
 }) {
   const render = markdownRenderer(markdown);
@@ -2350,6 +2352,7 @@ const MarkdownSource = memo(function MarkdownSource({
     entry.tree,
     formatterPresentation,
     (value) => !markdownTextHasChip(value, islandState?.skills ?? []),
+    prompt,
   );
   return (
     <ChatMarkdownTextContext value={text}>
@@ -2421,6 +2424,7 @@ function ChatMarkdown({
             key={index}
             text={source}
             markdown={markdown}
+            prompt={extensions.userMessage === true}
             formatterPresentation={formatterPresentation && !isStreaming}
             // Every block before the last is finished, so its parse can be reused.
             cache={!props.isStreaming || index < blocks.length - 1}

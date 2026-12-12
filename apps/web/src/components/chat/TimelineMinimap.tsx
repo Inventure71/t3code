@@ -1,5 +1,6 @@
+import { SignalDots, type TurnSignal } from "./ReadingTools";
 import { resolveTimelineMinimapPreview, type TimelineMinimapItem } from "./timelineMinimapItems";
-import { useRef, useState, type MouseEvent } from "react";
+import { Fragment, useRef, useState, type MouseEvent } from "react";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { Button } from "../ui/button";
@@ -37,6 +38,7 @@ export function TimelineMinimap({
   hasPersistentGutter,
   hitStrip: { left: hitStripLeft, width: hitStripWidth },
   currentIndex,
+  signals,
   atEnd,
   items,
   stripMap,
@@ -46,6 +48,7 @@ export function TimelineMinimap({
   hasPersistentGutter: boolean;
   hitStrip: { left: number; width: number };
   currentIndex: number | null;
+  signals?: ReadonlyMap<string, ReadonlySet<TurnSignal>> | undefined;
   atEnd: boolean;
   items: ReadonlyArray<TimelineMinimapItem>;
   stripMap: Map<string, HTMLSpanElement>;
@@ -223,6 +226,9 @@ export function TimelineMinimap({
             type="button"
           >
             {marks.map((markItems, index) => {
+              const dots = signals
+                ? new Set(markItems.flatMap((item) => Array.from(signals.get(item.id) ?? [])))
+                : null;
               const top = `${resolveTimelineMinimapTopPercent(index, markCount)}%`;
               const activeDistance =
                 activeMarkIndex === null ? null : Math.abs(index - activeMarkIndex);
@@ -231,33 +237,43 @@ export function TimelineMinimap({
                 // fisheye animate constantly (every scroll tick and streaming
                 // update flips a band of strips), so the strip animates only
                 // transform and opacity.
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "pointer-events-none absolute left-0 h-0.5 w-6 origin-left -translate-y-1/2 rounded-full transition-transform duration-150 after:absolute after:inset-0 after:rounded-full after:bg-foreground/55 after:opacity-0 after:transition-opacity after:duration-150 data-[in-view=true]:after:opacity-100",
-                    activeDistance === 0 ? "bg-muted-foreground/60" : "bg-muted-foreground/25",
-                    activeDistance === 0
-                      ? "scale-x-100"
-                      : activeDistance === 1
-                        ? "scale-x-[0.667]"
-                        : activeDistance === 2
-                          ? "scale-x-[0.417]"
-                          : "scale-x-[0.333]",
-                  )}
-                  data-in-view="false"
-                  data-minimap-strip
-                  key={markItems[0]?.id ?? index}
-                  ref={(node) => {
-                    if (!node) return;
-                    for (const item of markItems) stripMap.set(item.id, node);
-                    return () => {
-                      for (const item of markItems) {
-                        if (stripMap.get(item.id) === node) stripMap.delete(item.id);
-                      }
-                    };
-                  }}
-                  style={{ top }}
-                />
+                <Fragment key={markItems[0]?.id ?? index}>
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "pointer-events-none absolute left-0 h-0.5 w-6 origin-left -translate-y-1/2 rounded-full transition-transform duration-150 after:absolute after:inset-0 after:rounded-full after:bg-foreground/55 after:opacity-0 after:transition-opacity after:duration-150 data-[in-view=true]:after:opacity-100",
+                      activeDistance === 0 ? "bg-muted-foreground/60" : "bg-muted-foreground/25",
+                      activeDistance === 0
+                        ? "scale-x-100"
+                        : activeDistance === 1
+                          ? "scale-x-[0.667]"
+                          : activeDistance === 2
+                            ? "scale-x-[0.417]"
+                            : "scale-x-[0.333]",
+                    )}
+                    data-in-view="false"
+                    data-minimap-strip
+                    ref={(node) => {
+                      if (!node) return;
+                      for (const item of markItems) stripMap.set(item.id, node);
+                      return () => {
+                        for (const item of markItems) {
+                          if (stripMap.get(item.id) === node) stripMap.delete(item.id);
+                        }
+                      };
+                    }}
+                    style={{ top }}
+                  />
+                  {dots && dots.size > 0 ? (
+                    <span
+                      aria-hidden
+                      className="pointer-events-none absolute left-2.5"
+                      style={{ top }}
+                    >
+                      <SignalDots signals={dots} />
+                    </span>
+                  ) : null}
+                </Fragment>
               );
             })}
             {activeItem ? (
@@ -270,6 +286,9 @@ export function TimelineMinimap({
                   <span className="block max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-sm font-medium leading-5">
                     {activeItem.userText ?? <T>User message</T>}
                   </span>
+                  {signals?.get(activeItem.id) && (
+                    <SignalDots signals={signals.get(activeItem.id)!} labels />
+                  )}
                   {activeItem.assistantText ? (
                     <span
                       className="mt-1 max-h-[3.75rem] overflow-hidden text-muted-foreground text-sm leading-5"

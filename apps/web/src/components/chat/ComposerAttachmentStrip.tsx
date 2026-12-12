@@ -790,6 +790,7 @@ export function ComposerAttachButton({
             size="icon-sm"
             onPointerDown={(event) => event.preventDefault()}
             onClick={onOpenPicker}
+            data-custom-attach=""
             aria-label={gt`Attach files`}
           />
         }
@@ -813,6 +814,7 @@ export function ComposerAttachButton({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
+                data-custom-attach=""
                 aria-label={gt`Attach files or a folder`}
               />
             }

@@ -3,9 +3,16 @@ import { msg } from "gt-react";
 export const customSettingsSearch = [
   {
     id: "custom-sidebar-urgent",
-    title: msg("Show Urgent section"),
+    title: msg("Show Needs you section"),
     to: "/settings/custom",
     searchTerms: [msg("sidebar questions secure input requests")],
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "custom-focus",
+    title: msg("Focus mode"),
+    searchTerms: [msg("Sidebar"), msg("Ripple")],
+    to: "/settings/custom",
     customMacFrontendOnly: true,
   },
   {
@@ -99,6 +106,30 @@ export const customSettingsSearch = [
   {
     id: "gloss-advanced",
     title: msg("Confidence and emphasis"),
+    to: "/settings/custom",
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "ripple-intensity",
+    title: msg("Intensity"),
+    to: "/settings/custom",
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "ripple-adaptive",
+    title: msg("Adaptive motion"),
+    to: "/settings/custom",
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "ripple-battery",
+    title: msg("Battery saver"),
+    to: "/settings/custom",
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "ripple-favorites",
+    title: msg("Rotate favorites only"),
     to: "/settings/custom",
     customMacFrontendOnly: true,
   },

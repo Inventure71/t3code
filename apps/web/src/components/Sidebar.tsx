@@ -3,6 +3,8 @@ import {
   attentionNavigationForThread,
   type AttentionEntry,
 } from "../threadAttention";
+import { useFocusMode } from "../customFocus";
+import { resolveUrgentThreadRequest } from "../threadAttention";
 import { rememberGroupVisit } from "./sidebar/groupSmartPreferences";
 import {
   customSidebarLayout,
@@ -1272,7 +1274,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const threads = useQuietThreadShells(isSearchingThreads);
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
-  const listedThreads =
+  const focusMode = useFocusMode();
+  const focusSidebar = focusMode && customPreferences.focusSidebar && !isSearchingThreads;
+  const allListedThreads =
     promotingDraftThreadKeys.length === 0
       ? threads
       : threads.map((thread) =>
@@ -1284,6 +1288,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeThreadRef === null
       ? null
       : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
+  const listedThreads = focusSidebar
+    ? allListedThreads.filter(
+        (thread) =>
+          threadShellKey(thread) === routeRowThreadKey ||
+          isThreadWorking(thread) ||
+          resolveUrgentThreadRequest(thread),
+      )
+    : allListedThreads;
   const routeAttention = isCustomMacFrontend
     ? attentionNavigationForThread(locationAttention, routeThreadRef)
     : undefined;
@@ -2522,6 +2534,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       items.push({ kind: "marker", marker: "working-header" });
       items.push(...rowsOf(visibleWorkingThreads, "working"));
     }
+    if (focusSidebar) return items;
     if (snoozedThreads.length > 0) {
       items.push({ kind: "marker", marker: "snoozed-header" });
       items.push(...rowsOf(visibleSnoozedThreads, "snoozed"));
@@ -3740,7 +3753,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
-            <UrgentThreads urgentThreads={urgentThreads} openUrgentThread={openUrgentThread} />
+            {isCustomMacFrontend && (
+              <UrgentThreads
+                show={focusMode || customPreferences.showUrgentThreads}
+                currentKey={routeRowThreadKey}
+                urgentThreads={urgentThreads}
+                openUrgentThread={openUrgentThread}
+              />
+            )}
           </SidebarGroup>
         }
       >
@@ -4098,6 +4118,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             outline={outline}
                             accent={groupAccents?.get(outline.group.id)}
                             showIcon={showGroupIcon}
+                            activity={
+                              isCustomMacFrontend
+                                ? allMembers.some((m) => resolveUrgentThreadRequest(m))
+                                  ? "waiting"
+                                  : allMembers.some(isThreadWorking)
+                                    ? "working"
+                                    : allMembers.some(
+                                          (m) =>
+                                            smartAttention?.get(threadShellKey(m))?.unreadResult,
+                                        )
+                                      ? "finished"
+                                      : undefined
+                                : undefined
+                            }
                             runningCount={
                               item.section === "working"
                                 ? shelfMembers.filter(isThreadWorking).length

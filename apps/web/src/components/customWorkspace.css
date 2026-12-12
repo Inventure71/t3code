@@ -1,0 +1,100 @@
+@layer components {
+  html[data-custom-workspace] {
+    --workspace-tint: var(--primary);
+    & [data-slot="composer-host"] [data-composer-shortcut],
+    & [data-slot="composer-host"] [data-chat-provider-model-picker],
+    & [data-slot="composer-host"] [data-custom-attach] {
+      border-radius: 0.6rem;
+      background: color-mix(in srgb, var(--workspace-tint) 9%, transparent);
+    }
+    & [data-slot="composer-context-strip"] {
+      color: var(--foreground);
+      font-variant-numeric: tabular-nums;
+    }
+    & [data-thread-details-card],
+    & [data-slot="sidebar-inner"] {
+      background-color: color-mix(in srgb, var(--sidebar) 93%, var(--workspace-tint) 4%);
+    }
+    & [data-sidebar-row][aria-selected="true"] {
+      border-radius: 0.65rem;
+    }
+    &[data-focus-reading] [data-message-role="assistant"] .chat-markdown {
+      line-height: 1.8;
+    }
+    &[data-focus-reading]
+      [data-app-sidebar]:not(:hover, :focus-within)
+      [data-thread-item]:not(:has([aria-current])) {
+      opacity: 0.72;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    html[data-custom-workspace] [data-group-activity] {
+      animation: custom-signal 600ms ease-out;
+    }
+    html[data-custom-workspace] [data-sidebar-row^="group:"] {
+      transition: color 145ms ease;
+    }
+    html[data-custom-workspace] [data-sidebar-row][aria-expanded] svg:first-child {
+      transition: rotate 160ms ease;
+    }
+    html[data-custom-workspace] [data-slot="sidebar-wrapper"][data-panel-animations="true"] {
+      --ease-out: cubic-bezier(0.22, 0.72, 0.19, 1);
+    }
+  }
+}
+@keyframes custom-signal {
+  from {
+    opacity: 0.4;
+    scale: 0.7;
+    box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 15%, transparent);
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+html[data-custom-workspace][data-gloss-original] .chat-markdown [data-gloss-label] {
+  background: transparent;
+  color: inherit;
+  font-style: inherit;
+  font-weight: inherit;
+  text-decoration: inherit;
+}
+
+html[data-custom-workspace] {
+  & .messages-timeline-scroll[data-pinned-question] {
+    mask-image:
+      linear-gradient(transparent 2.125rem, black 2.625rem), linear-gradient(black, black);
+    mask-size:
+      100% 100%,
+      var(--app-scrollbar-width) 100%;
+    mask-position: left, right;
+    mask-repeat: no-repeat;
+  }
+  & [data-slot="composer-shell"] {
+    --chat-composer-glass-surface: color-mix(
+      in srgb,
+      var(--app-theme-surface-raised, var(--card)),
+      var(--workspace-tint) 6%
+    );
+    --chat-composer-contrast-outline: color-mix(in srgb, var(--workspace-tint) 23%, var(--border));
+  }
+  & [data-slot="composer-host"] {
+    box-shadow: 0 6px 22px rgb(0 0 0 / 8%);
+    @media (prefers-reduced-motion: no-preference) {
+      transition: box-shadow 180ms ease;
+    }
+  }
+  & [data-slot="composer-host"]:focus-within {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--workspace-tint) 45%, transparent),
+      0 6px 24px rgb(0 0 0 / 12%);
+  }
+  &[data-focus-reading] [data-slot="composer-host"] {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--workspace-tint) 50%, transparent),
+      0 8px 26px rgb(0 0 0 / 15%);
+  }
+}

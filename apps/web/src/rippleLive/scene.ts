@@ -89,6 +89,7 @@ export function createRippleScene(initialScene: RippleSceneId, initialGrid: Ripp
   let pendingType: { x: number; y: number; strength: number } | undefined;
   let lastTime: number | undefined;
   let transitionAt = -Infinity;
+  let sweep = false;
 
   function start(id: RippleSceneId, time: number): Simulation {
     const next = SIMULATIONS[id](frame.grid);
@@ -148,7 +149,13 @@ export function createRippleScene(initialScene: RippleSceneId, initialGrid: Ripp
         continue;
       }
       let value = 255 * field[i]!;
-      if (blend < 1) value = previous[i]! + (value - previous[i]!) * blend;
+      if (blend < 1) {
+        const offset = sweep
+          ? 0.31 * ((i % grid.columns) / grid.columns + 0.32 * Math.sin((i / cells) * 7))
+          : 0;
+        const mix = sweep ? smooth(0.1 + offset, 0.65 + offset, blend) : blend;
+        value = previous[i]! + (value - previous[i]!) * mix;
+      }
       density[i] = value < 0 ? 0 : value > 255 ? 255 : value;
     }
     const target = PALETTES[scene];
@@ -169,6 +176,7 @@ export function createRippleScene(initialScene: RippleSceneId, initialGrid: Ripp
       if (next === scene) return;
       previous.set(density);
       previousPalette.set(palette);
+      sweep = true;
       transitionAt = animate ? time : -Infinity;
       scene = next;
       simulation = undefined;
@@ -185,6 +193,7 @@ export function createRippleScene(initialScene: RippleSceneId, initialGrid: Ripp
       }
       density.set(previous.subarray(0, grid.columns * grid.rows));
       previousPalette.set(palette);
+      sweep = false;
       transitionAt = animate ? frame.time : -Infinity;
       frame.grid = grid;
       simulation = undefined;

@@ -23,7 +23,15 @@ In **Settings → Custom → Ripple**, choose a scene. With
 **Auto-switch scenes** on, a manual choice lasts until the displayed switch
 time. With it off, the scene stays selected. **Edit schedule** expands the
 eight daily switch times, and **Reset times** restores the default schedule.
-The rotation plays every scene across those slots.
+Use **Favorite** and **Skip in rotation** to curate the rotation. **Rotate
+favorites only** becomes available once you have a favorite. You can still
+select an excluded scene manually.
+
+Try a scene directly in the preview. Its typing field always reacts and
+acts as a solid surface. The interaction switches below control the chat.
+Set **Intensity** to zero to pause rendering. **Adaptive motion** slows the
+scene down after five seconds of inactivity. **Battery saver** caps the
+frame rate at 12 and lowers it to 6 while idle with adaptive motion on.
 
 Try clicking to feed the fish in **Koi Pond**, plant a flower in **Night Garden**
 or scatter sparks in **Meteor Shower**. Drag across **Dunes** to move the sand,
@@ -44,10 +52,14 @@ covered part of the scene sends the pulse to the nearest visible edge.
 
 ## Gloss
 
-Open **Settings → Custom → Gloss** to choose text colors, highlights or off.
+Open **Settings → Custom → Gloss** to choose text colors, highlights or off
+separately for replies and prompts. Reduce **Highlight density** for fewer
+marks. Hold Option to see the original formatting. Hover over a mark to see
+its category.
 Choose **exp-sol** under **T3 presets** for light emphasis and color on
 outcomes, facts, and selected terms and subjects. Expand **Customize style** to tune the
-preset’s colors and confidence settings. Choose a short, medium, or long example and select
+preset’s colors and confidence settings. Choose an example or an excerpt from
+the last completed exchange you viewed in this window. Select
 **Compare** to see it with the saved and draft styles. **Save style**
 applies the draft to your chats. The frontend requests Gloss's **latest**
 model with the original Markdown, including code and link syntax. T3 uses the
@@ -73,10 +85,21 @@ and Pinned, they can also keep the last visited thread that is still in the
 inbox and idle. A green outline marks unread results. Custom settings control
 the last-visited row.
 
-**Urgent** shows threads waiting on an answer or secure input above the
-thread list. Open a row to reach its request. Visiting the thread leaves it
-in Urgent until the request clears. The section can be turned off in
-**Settings → Custom → Sidebar & Composer**.
+**Needs you** shows questions, secure inputs, approvals, failed runs and
+usage limits above the thread list. Press ⌘⌥J to jump to the next request.
+Questions and approvals stay until resolved. You can dismiss a failure or
+usage limit for the session. Turn the section off in **Settings → Custom →
+Sidebar & Composer**. Hover over an unread thread for a reply preview.
+
+Press ⌘⌥F to enter or leave **Focus**. In **Settings → Custom → Focus**,
+choose whether to hide inactive threads, dim Ripple, hide intermediate work
+and emphasize replies and the composer. Needs you stays visible in Focus.
+
+In a long reply, click the pinned question to return to the prompt. Hover
+over the timeline marks for a summary of each turn. Use the bookmark icon
+beside a message or select a passage in a reply and choose **Bookmark**.
+The bookmark count above the conversation opens the list for that thread.
+Bookmarks are local to this frontend on this device.
 
 The composer defaults to project stashes. Use the stash header to browse
 **Group stashes**, **Project stashes**, or **All stashes**. For a thread

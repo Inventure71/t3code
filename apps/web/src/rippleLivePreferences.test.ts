@@ -10,6 +10,7 @@ import {
   getNextRippleLiveSwitch,
   getRippleLiveScene,
   readRippleLiveSettings,
+  rotationScenes,
   selectRippleLiveScene,
   subscribeToRippleLiveScene,
 } from "./rippleLivePreferences";
@@ -120,6 +121,25 @@ it("preserves the former pointer switch in the new pointer mode", () => {
   expect(readRipplePointerMode()).toBe("hover-click-drag");
   values.set("t3code:ripple-live-reactive", '"click-drag"');
   expect(readRipplePointerMode()).toBe("click-drag");
+});
+
+it("keeps skipped scenes out of both rotation modes and honors manual choices", () => {
+  const t = setup();
+  const selection = selectRippleLiveScene("dunes");
+  const live = {
+    selection,
+    automatic: true,
+    bubbles: true,
+    typing: false,
+    favorites: ["lava-lamp", "rain", "dunes"],
+    excluded: ["dunes"],
+  } as const;
+  expect(rotationScenes(live)).not.toContain("dunes");
+  const pool = rotationScenes({ ...live, favoritesOnly: true });
+  expect(pool).toEqual(["rain", "lava-lamp"]);
+  expect(rippleDailyOrder(20261212, pool)).toEqual([...pool, ...pool, ...pool, ...pool]);
+  t.values.set("t3code:ripple-live-scenes", JSON.stringify({ ...live, favoritesOnly: true }));
+  expect(getRippleLiveScene()).toBe("dunes");
 });
 
 it("keeps eight daily switches while cycling through all scenes", () => {

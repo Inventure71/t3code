@@ -87,19 +87,26 @@ it("lists waiting questions and secure requests until they resolve, independentl
   await router.load();
   await using _app = await render(<AppRoot router={router} />, { router: false });
 
-  const urgent = page.getByRole("region", { name: "Urgent" });
-  await expect.element(urgent.getByRole("button", { name: secret.title })).toBeVisible();
+  const urgent = page.getByRole("region", { name: "Needs you" });
+  await expect
+    .element(urgent.getByRole("button", { name: "Question · " + secret.title }))
+    .toBeVisible();
   expect(urgent.element().closest('[data-slot="scroll-area-viewport"]')).toBeNull();
   const search = page.getByRole("combobox", { name: "Search threads" });
   await search.fill("unmatched search");
-  await expect.element(urgent.getByRole("button", { name: secret.title })).toBeVisible();
+  await expect
+    .element(urgent.getByRole("button", { name: "Question · " + secret.title }))
+    .toBeVisible();
   await search.fill("");
   await expect
-    .element(urgent.getByRole("button", { name: approval.title }))
-    .not.toBeInTheDocument();
+    .element(urgent.getByRole("button", { name: "Approval · " + approval.title }))
+    .toBeVisible();
+  await urgent.getByRole("button", { name: "Approval · " + approval.title }).click();
+  expect(router.state.location.state.nowForYou).toMatchObject({ kind: "approval" });
+  await updateFakeThreadShell(approval.id, { pendingRuntimeRequest: null });
 
   await updateFakeThreadShell(question.id, { pendingRuntimeRequest: questionRequest });
-  const questionRow = urgent.getByRole("button", { name: question.title });
+  const questionRow = urgent.getByRole("button", { name: "Question · " + question.title });
   await expect.element(questionRow).toBeVisible();
   const questionPill = page.getByRole("button", { name: new RegExp(`^${question.title},`) });
   await expect.element(questionPill).toHaveClass("before:border-error-foreground");
@@ -114,7 +121,7 @@ it("lists waiting questions and secure requests until they resolve, independentl
   await updateFakeThreadShell(question.id, { pendingRuntimeRequest: null });
   await expect.element(questionRow).not.toBeInTheDocument();
   await expect.element(questionPill).not.toHaveClass("before:border-error-foreground");
-  await urgent.getByRole("button", { name: secret.title }).click();
+  await urgent.getByRole("button", { name: "Question · " + secret.title }).click();
   await expect.element(page.getByText("Fixture access key", { exact: true })).toBeVisible();
   expect(router.state.location.state.nowForYou).toMatchObject({
     kind: "input",
