@@ -30,7 +30,8 @@ The rotation plays every scene across those slots.
 **Reflect off messages and previews** makes them, the composer and the thread
 details card act as solid surfaces: waves, air, sparks and wax hit them and go
 around them instead of passing through. An open right panel ends the scene at
-its edge.
+its edge. Assistant replies follow the width of the rendered lines. Clicking a
+covered part of the scene sends the pulse to the nearest visible edge.
 
 ## Gloss
 
@@ -42,7 +43,9 @@ preset’s colors and confidence settings. Choose a short, medium, or long examp
 applies the draft to your chats. The frontend requests Gloss's **latest**
 model with the original Markdown, including code and link syntax. T3 uses the
 returned label offsets to color rendered prose. Gloss saves its API requests
-in its local history.
+in its local history. When Gloss reports a different model name or digest, T3
+refreshes visible formatting and examples. Turning off **Warm recent replies**
+stops history observation.
 
 Gloss must provide its browser API at `127.0.0.1:46252`. The build reads the
 private browser capability from `GET /v1/browser-access` on Gloss's Unix
@@ -82,7 +85,12 @@ the custom frontend to load.
 Run `scripts/custom-frontend/refresh --dry-run` to resolve the exact
 installed Nightly and check that the patch series replays. It compares the
 candidate with the local bundle receipt and prints the command to review the
-replayed custom commits. On a conflict, it stops at the first failing commit,
+replayed custom commits. If the only conflicts are in web translation catalogs,
+the script merges independent keys in a temporary Git index and checks the final
+catalogs against both sets of changes. This step uses the workspace dependencies
+from `vp i --frozen-lockfile`. Conflicting edits to the same key, an edit against a
+deletion, or an unexpected catalog layout stop the replay. For source conflicts
+the script stops at the first failing commit,
 names the files, and prints commands to inspect the custom changes and the
 target-side changes for those files. The default stock bundle is
 `/Applications/T3 Code (Nightly).app`. Override it with `T3_STOCK_APP` if needed.

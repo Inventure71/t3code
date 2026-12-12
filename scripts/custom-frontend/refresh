@@ -53,6 +53,47 @@ report_conflict() {
   printf '\nThe active frontend and checkout were left in place.\n'
 }
 
+# Merge only regular translation files. Neither the working tree nor its index
+# participates in a replay, including when a helper fails halfway through.
+catalogs() (
+  local base_tree="$1" target="$2" source="$3" result_tree="$4" mode="$5"
+  local scratch path name blob tree names=()
+  scratch="$(mktemp -d "${TMPDIR:-/tmp}/t3-catalogs.XXXXXXXX")" || return 1
+  trap '/bin/rm -rf -- "$scratch"' EXIT
+  export GIT_INDEX_FILE="$scratch/index"
+  while IFS= read -r path; do
+    [[ "$path" =~ ^apps/web/src/i18n/translations/[a-zA-Z0-9-]+\.json$ ]] || return 1
+    name="${path##*/}"
+    names+=("$name")
+    for tree in "$base_tree" "$target" "$source" "$result_tree"; do
+      [[ "$(git ls-tree "$tree" -- "$path")" == "100644 blob "* ]] || return 1
+    done
+    git cat-file blob "$base_tree:$path" > "$scratch/$name.base" || return 1
+    git cat-file blob "$target:$path" > "$scratch/$name.upstream" || return 1
+    git cat-file blob "$source:$path" > "$scratch/$name.patch" || return 1
+    if [ "$mode" = verify ]; then
+      git cat-file blob "$result_tree:$path" > "$scratch/$name.result" || return 1
+    fi
+  done
+  if [ "${#names[@]}" -eq 0 ]; then
+    [ "$mode" = verify ]
+    return
+  fi
+  if [ "$mode" = verify ]; then
+    node scripts/custom-frontend/catalogs.ts --verify "$scratch" "${names[@]}" || return 1
+    printf 'Verified %s translation catalogs by key.\n' "${#names[@]}"
+    return 0
+  fi
+  node scripts/custom-frontend/catalogs.ts "$scratch" "${names[@]}" >&2 || return 1
+  git read-tree "$result_tree" || return 1
+  for name in "${names[@]}"; do
+    blob="$(git hash-object -w "$scratch/$name.result")" || return 1
+    git update-index --cacheinfo "100644,$blob,apps/web/src/i18n/translations/$name" || return 1
+  done
+  printf 'Merged %s translation catalogs by key for %.9s.\n' "${#names[@]}" "$source" >&2
+  git write-tree
+)
+
 if [ "$tag" = "$base" ]; then
   upstream_commit="$base_commit"
   replayed="$patch_head"
@@ -69,24 +110,33 @@ else
   replayed="$upstream_commit"
   while IFS= read -r patch; do
     [ -n "$patch" ] || continue
-    if tree="$(git merge-tree --write-tree --name-only --merge-base="$patch^" "$replayed" "$patch")"; then
-      replayed="$(
-        git show -s --format=%B "$patch" |
-          GIT_AUTHOR_NAME="$(git show -s --format=%an "$patch")" \
-          GIT_AUTHOR_EMAIL="$(git show -s --format=%ae "$patch")" \
-          GIT_AUTHOR_DATE="$(git show -s --format=%aI "$patch")" \
-          GIT_COMMITTER_DATE="$(git show -s --format=%cI "$patch")" \
-          git commit-tree "$tree" -p "$replayed"
-      )"
+    if output="$(git merge-tree --write-tree --name-only --no-messages --merge-base="$patch^" "$replayed" "$patch")"; then
+      tree="$output"
     else
-      if [ "$?" -eq 1 ]; then
-        report_conflict "$patch" "$replayed" "$tree" >&2
-      else
-        printf 'Git could not replay %s on %s.\n%s\n' "$patch" "$tag" "$tree" >&2
+      if [ "$?" -ne 1 ]; then
+        printf 'Git could not replay %s on %s.\n%s\n' "$patch" "$tag" "$output" >&2
+        exit 1
       fi
-      exit 1
+      if ! tree="$(catalogs "$patch^" "$replayed" "$patch" "${output%%$'\n'*}" merge <<< "${output#*$'\n'}")"; then
+        report_conflict "$patch" "$replayed" "$output" >&2
+        exit 1
+      fi
     fi
+    replayed="$(
+      git show -s --format=%B "$patch" |
+        GIT_AUTHOR_NAME="$(git show -s --format=%an "$patch")" \
+        GIT_AUTHOR_EMAIL="$(git show -s --format=%ae "$patch")" \
+        GIT_AUTHOR_DATE="$(git show -s --format=%aI "$patch")" \
+        GIT_COMMITTER_DATE="$(git show -s --format=%cI "$patch")" \
+        git commit-tree "$tree" -p "$replayed"
+    )"
   done < <(git rev-list --reverse "$base_commit..$patch_head")
+  # Also catch independent insertions of a duplicate key that Git merged cleanly.
+  if ! git diff --name-only --diff-filter=M "$base_commit" "$patch_head" -- apps/web/src/i18n/translations |
+    catalogs "$base_commit" "$upstream_commit" "$patch_head" "$replayed" verify; then
+    printf 'Translation verification failed. The active frontend and checkout were left in place.\n' >&2
+    exit 1
+  fi
 fi
 
 git diff --check "$upstream_commit" "$replayed"
