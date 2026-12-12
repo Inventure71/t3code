@@ -1,15 +1,14 @@
 import {
-  attentionEntry,
   attentionNavigation,
   attentionNavigationForThread,
-  hasUnreadAttentionResult,
-  hasUnreadSideChatResult,
-  resolveAttentionTarget,
-  resolveUrgentThreadRequest,
   type AttentionEntry,
 } from "../threadAttention";
 import { rememberGroupVisit } from "./sidebar/groupSmartPreferences";
-import { sidebarThreadGroupAccents } from "./sidebar/sidebarThreadGroupAccents";
+import {
+  customSidebarLayout,
+  useCustomSidebarThreads,
+  UrgentThreads,
+} from "./sidebar/CustomSidebar";
 import { useCustomFrontendPreferences } from "../customFrontendPreferences";
 import { isCustomMacFrontend } from "../customMacFrontend";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -55,7 +54,6 @@ import {
 } from "@t3tools/client-runtime/state/thread-inbox";
 import {
   deriveThreadListShelves,
-  filterVisibleThreadListThreads,
   partitionThreadList,
   PROJECT_FOLDER_PREVIEW_COUNT,
   resolveOlderSettledScopes,
@@ -94,7 +92,7 @@ import {
 } from "@t3tools/contracts";
 import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
 
-import { ChevronDownIcon, CircleHelpIcon, PlusIcon } from "lucide-react";
+import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -238,7 +236,6 @@ import {
   resolveSidebarDropTarget,
   resolveSidebarDropVerb,
   resolveSidebarReorderableThreadKeys,
-  resolveThreadLastVisitedAt,
   shouldCreateNewThreadInCurrentProject,
   resolveScopedNewThreadProjectRef,
   shouldNavigateAfterThreadPark,
@@ -1061,9 +1058,6 @@ function readRouteThreadKey(router: AnyRouter): string | null {
 
 export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
   const [customPreferences] = useCustomFrontendPreferences();
-  const localVisits = useUiStateStore((state) =>
-    isCustomMacFrontend ? state.threadLastVisitedAtById : null,
-  );
   const locationAttention = useLocation({ select: (location) => location.state.nowForYou });
   const gt = useGT();
   const messages = useMessages();
@@ -1150,10 +1144,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   });
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
-  const workingInsideGroups =
-    isCustomMacFrontend && customPreferences.workingInsideGroups && !boringSidebarEnabled;
-  const groupWorkingThreads =
-    !isCustomMacFrontend || (!workingInsideGroups && customPreferences.groupWorkingThreads);
+  const {
+    workingInsideGroups,
+    groupWorkingThreads,
+    keepWorkingGroupPlace,
+    twoLinePill,
+    showGroupIcon,
+    smartAvailable,
+  } = customSidebarLayout(customPreferences, boringSidebarEnabled);
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const storedRowLayout = useClientSettings((settings) => settings.sidebarRowLayout);
   const newThreadContext = useHandleNewThread();
@@ -1513,9 +1511,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     departingThreadKey,
     attentionRevealToken: routeAttention?.token,
     workingInsideGroups,
-    keepWorkingGroupPlace: isCustomMacFrontend
-      ? workingInsideGroups || customPreferences.keepWorkingGroupPlace
-      : undefined,
+    keepWorkingGroupPlace,
     groupWorkingThreads,
     folderGroups: boringSidebarEnabled
       ? scopedProjectGroups.length === 0
@@ -1528,65 +1524,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
 
   const setThreadGroups = useSetThreadGroups();
-  const attentionThreads = isCustomMacFrontend
-    ? filterVisibleThreadListThreads(threads, { delegatedUnderParent })
-    : [];
-  const urgentThreads = customPreferences.showUrgentThreads
-    ? attentionThreads.flatMap((thread) => {
-        const request = resolveUrgentThreadRequest(thread);
-        return request ? [attentionEntry(thread, request, false)] : [];
-      })
-    : [];
-  const parentsWithUnreadSideChats = new Set<string>();
-  if (localVisits !== null) {
-    for (const thread of threads) {
-      const parentId = thread.lineage.parentThreadId;
-      if (thread.lineage.sideChat !== true || parentId === null) continue;
-      const lastVisitedAt = resolveThreadLastVisitedAt(
-        thread.lastVisitedAt,
-        localVisits[threadShellKey(thread)],
-      );
-      if (hasUnreadSideChatResult({ ...thread, lastVisitedAt: lastVisitedAt ?? null })) {
-        parentsWithUnreadSideChats.add(
-          scopedThreadKey(scopeThreadRef(thread.environmentId, parentId)),
-        );
-      }
-    }
-  }
-  const smartAttention =
-    localVisits === null || !customPreferences.smartGroupView
-      ? null
-      : new Map<string, AttentionEntry>();
-  if (smartAttention !== null && localVisits !== null) {
-    for (const thread of attentionThreads) {
-      if (!thread.group) continue;
-      const key = threadShellKey(thread);
-      const withVisit = {
-        ...thread,
-        lastVisitedAt: resolveThreadLastVisitedAt(thread.lastVisitedAt, localVisits[key]) ?? null,
-      };
-      const target = resolveAttentionTarget(withVisit);
-      if (target)
-        smartAttention.set(
-          key,
-          attentionEntry(thread, target, hasUnreadAttentionResult(withVisit)),
-        );
-    }
-  }
+  const { urgentThreads, parentsWithUnreadSideChats, smartAttention, groupAccents, runningCounts } =
+    useCustomSidebarThreads(threads, settledThreads, delegatedUnderParent, customPreferences);
   const groupMembers = threadGroups(threads.filter((thread) => thread.archivedAt === null));
-  const groupAccents = isCustomMacFrontend
-    ? sidebarThreadGroupAccents([...threads, ...settledThreads])
-    : null;
   const activeWorkingKeys = new Set([...activeWorking].map(threadShellKey));
-  const runningCounts = new Map<string, number>();
-  if (isCustomMacFrontend && customPreferences.showGroupRunningCounts) {
-    for (const thread of threads) {
-      if (thread.group && thread.archivedAt === null && isThreadWorking(thread)) {
-        const id = thread.group.id;
-        runningCounts.set(id, (runningCounts.get(id) ?? 0) + 1);
-      }
-    }
-  }
   const {
     outlines,
     workingOutlines,
@@ -1613,7 +1554,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeKey: routeRowThreadKey,
     revealToken: routeAttention?.token,
     attention: smartAttention,
-    smartAvailable: isCustomMacFrontend && customPreferences.smartGroupView,
+    smartAvailable,
     keepLastVisited: customPreferences.keepLastVisitedInSmartView,
     groupedWorkingThreads,
     workingExpanded: workingShelfExpanded,
@@ -3799,35 +3740,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
-            {urgentThreads.length > 0 ? (
-              <section
-                aria-label={gt`Urgent`}
-                className="mt-2 rounded-md border border-error/55 bg-error-surface p-1"
-                data-thread-selection-safe
-              >
-                <h2 className="flex items-center justify-between px-2 py-1 text-3xs font-semibold tracking-wider text-error-foreground uppercase">
-                  {gt`Urgent`}
-                  <span className="tabular-nums">{urgentThreads.length}</span>
-                </h2>
-                <ul className="flex max-h-32 flex-col gap-px overflow-y-auto">
-                  {urgentThreads.map((entry) => (
-                    <li key={entry.key}>
-                      <button
-                        type="button"
-                        onClick={() => openUrgentThread(entry)}
-                        className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-sidebar-foreground hover:bg-error/15 focus-visible:bg-error/15 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-error"
-                      >
-                        <CircleHelpIcon
-                          aria-hidden
-                          className="size-3.5 shrink-0 text-error-foreground"
-                        />
-                        <span className="min-w-0 truncate">{entry.title}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
+            <UrgentThreads urgentThreads={urgentThreads} openUrgentThread={openUrgentThread} />
           </SidebarGroup>
         }
       >
@@ -4040,7 +3953,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           thread={thread}
                           variant={rowVariant}
-                          twoLinePill={isCustomMacFrontend && customPreferences.twoLineThreadPills}
+                          twoLinePill={twoLinePill}
                           hasUnreadSideChat={parentsWithUnreadSideChats.has(threadKey)}
                           lastInGroup={outline?.lastVisibleMember === thread}
                           followsGroupDrag={outline !== undefined && outline === draggedOutline}
@@ -4160,7 +4073,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         routeDraftId={routeDraftIdForRows}
                         layout={rowLayout}
                         pillEnvironments={
-                          isCustomMacFrontend && customPreferences.twoLineThreadPills
+                          twoLinePill
                             ? {
                                 labels: environmentLabelById,
                                 machines: environmentMachineById,
@@ -4184,7 +4097,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             key={outline.id}
                             outline={outline}
                             accent={groupAccents?.get(outline.group.id)}
-                            showIcon={isCustomMacFrontend && customPreferences.showThreadGroupIcons}
+                            showIcon={showGroupIcon}
                             runningCount={
                               item.section === "working"
                                 ? shelfMembers.filter(isThreadWorking).length
