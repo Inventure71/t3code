@@ -27,6 +27,9 @@ export function createFlow() {
   const curl = new Float32Array(MAX_CELLS);
   const solid = new Uint8Array(MAX_CELLS);
   const scratch = new Float32Array(MAX_GRID_CELLS);
+  const xWeight = new Float32Array(MAX_GRID_CELLS);
+  const yWeight = new Float32Array(MAX_GRID_CELLS);
+  const coarse = new Uint16Array(MAX_GRID_CELLS);
   const out = { x: 0, y: 0 };
   let columns = 1;
   let rows = 1;
@@ -47,6 +50,16 @@ export function createFlow() {
     pressure.fill(0);
     solid.fill(0);
     seenVersion = -1;
+    // The full-resolution grid always samples the same four velocity cells.
+    for (let row = 0, i = 0; row < next.rows; row++) {
+      const y = Math.max(0, Math.min(rows - 1, row * 0.5 - 0.25));
+      for (let column = 0; column < next.columns; column++, i++) {
+        const x = Math.max(0, Math.min(columns - 1, column * 0.5 - 0.25));
+        coarse[i] = Math.floor(y) * columns + Math.floor(x);
+        xWeight[i] = x - Math.floor(x);
+        yWeight[i] = y - Math.floor(y);
+      }
+    }
   }
 
   function syncSurfaces(surfaces: Surfaces) {
@@ -70,6 +83,7 @@ export function createFlow() {
         // messages stay open.
         const blocked = count >= 2 ? 1 : 0;
         if (blocked) {
+          pressure[i] = 0;
           u[i] = 0;
           v[i] = 0;
         }
@@ -247,6 +261,15 @@ export function createFlow() {
     project(edges);
   }
 
+  function fineVelocity(field: Float32Array, i: number) {
+    const k = coarse[i]!;
+    const tx = xWeight[i]!;
+    const ty = yWeight[i]!;
+    const top = field[k]! + tx * (field[k + 1]! - field[k]!);
+    const bottom = field[k + columns]! + tx * (field[k + columns + 1]! - field[k + columns]!);
+    return top + (bottom - top) * ty;
+  }
+
   /**
    * Carries a full-resolution field with the flow. A trace that would start
    * inside a card keeps the local value, so nothing is carried through one.
@@ -266,14 +289,14 @@ export function createFlow() {
           continue;
         }
         const x = (column + 0.5) * cellWidth;
-        const velocity = sample(x, y);
+
         const bx = Math.max(
           0,
-          Math.min(fineColumns - 1.0001, (x - dt * velocity.x) / cellWidth - 0.5),
+          Math.min(fineColumns - 1.0001, (x - dt * fineVelocity(u, i)) / cellWidth - 0.5),
         );
         const by = Math.max(
           0,
-          Math.min(fineRows - 1.0001, (y - dt * velocity.y) / cellHeight - 0.5),
+          Math.min(fineRows - 1.0001, (y - dt * fineVelocity(v, i)) / cellHeight - 0.5),
         );
         const c = Math.floor(bx);
         const r = Math.floor(by);

@@ -189,7 +189,7 @@ export function createLavaLamp(_grid: RippleGrid): Simulation {
         dt * (force[i * 2 + 1]! - lift * heat[i]! + drag * (oilY - velocity[i * 2 + 1]!));
       position[i * 2] = x + velocity[i * 2]! * dt;
       position[i * 2 + 1] = y + velocity[i * 2 + 1]! * dt;
-      const contact = surfaces.collide(position, velocity, i, radius, 0.1, 0.97);
+      const contact = surfaces.collide(position, velocity, i, radius, 0.1, 0.97, dt);
       // Cards are cool glass: wax that rises against one chills and sinks off it
       // instead of pressing flat under it.
       if (contact) {
@@ -236,7 +236,7 @@ export function createLavaLamp(_grid: RippleGrid): Simulation {
         bubbleVelocity[i * 2 + 1]! + (-95 - bubbleVelocity[i * 2 + 1]!) * Math.min(1, 2.5 * dt);
       bubbles[i * 2] = bubbles[i * 2]! + bubbleVelocity[i * 2]! * dt;
       bubbles[i * 2 + 1] = bubbles[i * 2 + 1]! + bubbleVelocity[i * 2 + 1]! * dt;
-      surfaces.collide(bubbles, bubbleVelocity, i, 3, 0, 0.95);
+      surfaces.collide(bubbles, bubbleVelocity, i, 3, 0, 0.95, dt);
       if (bubbleAge[i]! > bubbleLife[i]! || bubbles[i * 2 + 1]! < 2) {
         bubbleCount--;
         bubbles[i * 2] = bubbles[bubbleCount * 2]!;

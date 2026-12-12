@@ -31,6 +31,7 @@ export function createSea(_grid: RippleGrid): Simulation {
   }
 
   return {
+    prepareSurfaces: waves.syncSurfaces,
     step(frame) {
       const { dt, grid, surfaces, time } = frame;
       now = time;

@@ -84,3 +84,52 @@ it("holds fixed cards still while the timeline scrolls and reports the docked pa
     workspace.remove();
   }
 });
+
+it("tracks growing replies and tall clipped cards throughout a virtualized lane", async () => {
+  const workspace = document.createElement("div");
+  workspace.style.cssText = "position:fixed;inset:0 auto auto 0;width:640px;height:396px";
+  workspace.innerHTML = `
+    <div data-assistant-citation-viewport>
+      <div class="messages-timeline-scroll" style="position:relative;height:330px;overflow:auto">
+        <div data-message-role="assistant">
+          <div data-thread-find-text style="width:460px;font:16px/22px monospace">short reply</div>
+        </div>
+        ${'<div data-user-message-bubble style="position:absolute;top:-50px;height:40px;width:90px"></div>'.repeat(70)}
+        <div data-ripple-preview style="margin-left:100px;margin-top:30px;width:190px;height:1060px"></div>
+      </div>
+    </div>`;
+  document.body.append(workspace);
+  const edges = createSurfaceEdges(workspace, () => {});
+  try {
+    const bounds = workspace.getBoundingClientRect();
+    const grid = createRippleGrid(640, 396);
+    const scroller = workspace.querySelector<HTMLElement>(".messages-timeline-scroll")!;
+    const text = workspace.querySelector("[data-thread-find-text]")!;
+    using rect = vi.spyOn(text, "getBoundingClientRect");
+    edges.panelEdge();
+    edges.sample(bounds, grid, false);
+    expect(rect).not.toHaveBeenCalled();
+    const hit = (x: number, y: number) =>
+      edges.sample(bounds, grid, true)?.[
+        Math.floor(y / grid.cellHeight) * grid.columns + Math.floor(x / grid.cellWidth)
+      ];
+    expect(hit(28, 12)).toBe(1);
+    expect(hit(310, 12)).toBe(0);
+    expect(hit(135, 85)).toBe(1);
+    text.firstChild!.textContent = "streaming ".repeat(18);
+    await Promise.resolve();
+    expect(hit(310, 12)).toBe(1);
+    expect(hit(135, 114)).toBe(0);
+    expect(hit(135, 187)).toBe(1);
+    scroller.scrollTop = 500;
+    scroller.dispatchEvent(new Event("scroll"));
+    expect(hit(135, 12)).toBe(1);
+    expect(hit(135, 320)).toBe(1);
+    expect(hit(135, 352)).toBe(0);
+    expect(hit(310, 132)).toBe(0);
+    expect(rect).toHaveBeenCalledTimes(2);
+  } finally {
+    edges.dispose();
+    workspace.remove();
+  }
+});

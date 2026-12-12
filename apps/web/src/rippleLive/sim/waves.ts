@@ -41,6 +41,8 @@ export function createWaves() {
   let borderGrid: RippleGrid | undefined;
   let borderMargin = -1;
   let seenVersion = -1;
+  const links = new Uint16Array(MAX_GRID_CELLS * 5);
+  let linkCount = 0;
 
   function prepareBorder(grid: RippleGrid, margin: number) {
     if (borderGrid === grid && borderMargin === margin) return;
@@ -58,7 +60,9 @@ export function createWaves() {
 
   function syncSurfaces(grid: RippleGrid, surfaces: Surfaces) {
     if (surfaces.version === seenVersion) return;
+    const moving = seenVersion >= 0;
     seenVersion = surfaces.version;
+    linkCount = 0;
     const { columns, rows } = grid;
     const { solid, distance } = surfaces;
     const reach = 1.5 * Math.max(grid.cellWidth, grid.cellHeight);
@@ -68,23 +72,36 @@ export function createWaves() {
         if (solid[i]) {
           height[i] = 0;
           velocity[i] = 0;
-        } else if (wasSolid[i]) {
-          // Water returning from under a card takes its neighbours' level
-          // instead of starting a spurious wave from zero.
+          continue;
+        }
+        const left = column > 0 && !solid[i - 1] ? i - 1 : i;
+        const right = column + 1 < columns && !solid[i + 1] ? i + 1 : i;
+        const up = row > 0 && !solid[i - columns] ? i - columns : i;
+        const down = row + 1 < rows && !solid[i + columns] ? i + columns : i;
+        links[linkCount++] = i;
+        links[linkCount++] = left;
+        links[linkCount++] = right;
+        links[linkCount++] = up;
+        links[linkCount++] = down;
+        if (wasSolid[i]) {
           let sum = 0;
           let count = 0;
-          for (const neighbour of [
-            column > 0 ? i - 1 : -1,
-            column + 1 < columns ? i + 1 : -1,
-            row > 0 ? i - columns : -1,
-            row + 1 < rows ? i + columns : -1,
-          ]) {
-            if (neighbour < 0 || solid[neighbour] || wasSolid[neighbour]) continue;
+          for (const neighbour of [left, right, up, down]) {
+            if (wasSolid[neighbour]) continue;
             sum += height[neighbour]!;
             count++;
           }
           height[i] = count ? sum / count : 0;
           velocity[i] = 0;
+        } else if (
+          moving &&
+          ((left === i && column > 0 && !wasSolid[i - 1]) ||
+            (right === i && column + 1 < columns && !wasSolid[i + 1]) ||
+            (up === i && row > 0 && !wasSolid[i - columns]) ||
+            (down === i && row + 1 < rows && !wasSolid[i + columns]))
+        ) {
+          // A moving face displaces water along its leading edge.
+          velocity[i] = Math.min(3, velocity[i]! + 1.1);
         }
       }
     }
@@ -96,8 +113,6 @@ export function createWaves() {
     const { columns, rows, cellWidth, cellHeight } = grid;
     prepareBorder(grid, options.margin);
     syncSurfaces(grid, surfaces);
-    const solid = surfaces.solid;
-    const blocked = surfaces.any;
     const { incoming, depth } = options;
     if (incoming) {
       for (let row = 0, i = 0; row < rows; row++) {
@@ -120,52 +135,37 @@ export function createWaves() {
     const absorb = Math.min(1, 7 * h);
     const wallLoss = (options.wallLoss ?? 5) * h;
     for (let pass = 0; pass < substeps; pass++) {
-      for (let row = 0, i = 0; row < rows; row++) {
-        for (let column = 0; column < columns; column++, i++) {
-          if (blocked && solid[i]) continue;
-          const center = height[i]!;
-          let left = column > 0 ? height[i - 1]! : center;
-          let right = column + 1 < columns ? height[i + 1]! : center;
-          let up = row > 0 ? height[i - columns]! : center;
-          let down = row + 1 < rows ? height[i + columns]! : center;
-          if (blocked) {
-            if (column > 0 && solid[i - 1]) left = center;
-            if (column + 1 < columns && solid[i + 1]) right = center;
-            if (row > 0 && solid[i - columns]) up = center;
-            if (row + 1 < rows && solid[i + columns]) down = center;
-          }
-          const scale = depth ? depth[column]! : 1;
-          const motion = velocity[i]!;
-          const motionX =
-            (column > 0 && !(blocked && solid[i - 1]) ? velocity[i - 1]! : motion) +
-            (column + 1 < columns && !(blocked && solid[i + 1]) ? velocity[i + 1]! : motion) -
-            2 * motion;
-          const motionY =
-            (row > 0 && !(blocked && solid[i - columns]) ? velocity[i - columns]! : motion) +
-            (row + 1 < rows && !(blocked && solid[i + columns]) ? velocity[i + columns]! : motion) -
-            2 * motion;
-          velocity[i] =
-            (motion +
-              vx * motionX +
-              vy * motionY +
-              scale * (ax * (left + right - 2 * center) + ay * (up + down - 2 * center))) *
-            keep;
-        }
+      for (let k = 0; k < linkCount; k += 5) {
+        const i = links[k]!;
+        const left = links[k + 1]!;
+        const right = links[k + 2]!;
+        const up = links[k + 3]!;
+        const down = links[k + 4]!;
+        const scale = depth ? depth[i % columns]! : 1;
+        const center = height[i]!;
+        const motion = velocity[i]!;
+        const motionX = velocity[left]! + velocity[right]! - 2 * motion;
+        const motionY = velocity[up]! + velocity[down]! - 2 * motion;
+        velocity[i] =
+          (motion +
+            vx * motionX +
+            vy * motionY +
+            scale *
+              (ax * (height[left]! + height[right]! - 2 * center) +
+                ay * (height[up]! + height[down]! - 2 * center))) *
+          keep;
       }
-      for (let row = 0, i = 0; row < rows; row++) {
-        for (let column = 0; column < columns; column++, i++) {
-          if (blocked && solid[i]) continue;
-          if (blocked && wall[i])
-            velocity[i] = velocity[i]! * (1 - Math.min(1, wallLoss * wall[i]!));
-          let value = height[i]! + velocity[i]! * h;
-          const edge = border[i]!;
-          if (edge > 0) {
-            const pull = edge * absorb;
-            value += (target[i]! - value) * pull;
-            velocity[i] = velocity[i]! * (1 - pull);
-          }
-          height[i] = value;
+      for (let k = 0; k < linkCount; k += 5) {
+        const i = links[k]!;
+        if (wall[i]) velocity[i] = velocity[i]! * (1 - Math.min(1, wallLoss * wall[i]!));
+        let value = height[i]! + velocity[i]! * h;
+        const edge = border[i]!;
+        if (edge > 0) {
+          const pull = edge * absorb;
+          value += (target[i]! - value) * pull;
+          velocity[i] = velocity[i]! * (1 - pull);
         }
+        height[i] = value;
       }
     }
   }
@@ -210,7 +210,7 @@ export function createWaves() {
     velocity.fill(0);
   }
 
-  return { height, velocity, step, splash, push, clear };
+  return { height, velocity, step, splash, push, clear, syncSurfaces };
 }
 
 export type Waves = ReturnType<typeof createWaves>;

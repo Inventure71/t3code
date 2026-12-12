@@ -106,7 +106,10 @@ export function createBreakwater(_grid: RippleGrid): Simulation {
     }
   }
 
+  let wallVersion = -1;
   function findWalls(grid: RippleGrid, surfaces: Surfaces) {
+    if (wallVersion === surfaces.version) return;
+    wallVersion = surfaces.version;
     const { columns, rows, cellHeight } = grid;
     const waterRow = Math.floor(waterline / cellHeight);
     wasBlocked.set(blocked.subarray(0, columns));
@@ -127,7 +130,7 @@ export function createBreakwater(_grid: RippleGrid): Simulation {
       }
     }
     if (wallsKnown) displace(grid);
-    wallsKnown = surfaces.any;
+    wallsKnown = true;
   }
 
   /**
@@ -276,7 +279,7 @@ export function createBreakwater(_grid: RippleGrid): Simulation {
       dropVelocity[i * 2] = dropVelocity[i * 2]! * drag;
       drops[i * 2] = drops[i * 2]! + dropVelocity[i * 2]! * dt;
       drops[i * 2 + 1] = drops[i * 2 + 1]! + dropVelocity[i * 2 + 1]! * dt;
-      surfaces.collide(drops, dropVelocity, i, 2 + dropSize[i]!, 0.25, 0.75);
+      surfaces.collide(drops, dropVelocity, i, 2 + dropSize[i]!, 0.25, 0.75, dt);
       const x = drops[i * 2]!;
       const y = drops[i * 2 + 1]!;
       let gone = x < -10 || x > grid.width + 10 || dropAge[i]! > 4;
@@ -314,7 +317,7 @@ export function createBreakwater(_grid: RippleGrid): Simulation {
       bubbleVelocity[i * 2] = 18 * Math.sin(time * 5 + i * 1.7);
       bubbles[i * 2] = bubbles[i * 2]! + bubbleVelocity[i * 2]! * dt;
       bubbles[i * 2 + 1] = bubbles[i * 2 + 1]! + bubbleVelocity[i * 2 + 1]! * dt;
-      surfaces.collide(bubbles, bubbleVelocity, i, size + 1, 0, 0.9);
+      surfaces.collide(bubbles, bubbleVelocity, i, size + 1, 0, 0.9, dt);
       const x = bubbles[i * 2]!;
       if (bubbles[i * 2 + 1]! <= surfaceAt(grid, x) + 2) {
         const column = clamp(Math.floor(x / grid.cellWidth), 0, grid.columns - 1);

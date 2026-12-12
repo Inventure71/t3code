@@ -1,4 +1,4 @@
-import { MAX_GRID_CELLS, type RippleGrid } from "../grid";
+import { MAX_GRID_COLUMNS, MAX_GRID_CELLS, type RippleGrid } from "../grid";
 import { createFlow, type FlowEdges } from "../sim/flow";
 import { createRandom, smooth, stamp } from "../sim/util";
 import type { SceneFrame, Simulation } from "./types";
@@ -14,6 +14,7 @@ const MAX_SPARKS = 260;
 export function createEmbers(_grid: RippleGrid): Simulation {
   const flow = createFlow();
   const random = createRandom(7741);
+  const fuel = new Float32Array(MAX_GRID_COLUMNS);
   const heat = new Float32Array(MAX_GRID_CELLS);
   const position = new Float32Array(MAX_SPARKS * 2);
   const velocity = new Float32Array(MAX_SPARKS * 2);
@@ -57,7 +58,7 @@ export function createEmbers(_grid: RippleGrid): Simulation {
       velocity[i * 2 + 1] = velocity[i * 2 + 1]! + (air.y - 34 - velocity[i * 2 + 1]!) * follow;
       position[i * 2] = x + velocity[i * 2]! * dt;
       position[i * 2 + 1] = y + velocity[i * 2 + 1]! * dt;
-      surfaces.collide(position, velocity, i, 3, 0.15, 0.94);
+      surfaces.collide(position, velocity, i, 3, 0.15, 0.94, dt);
       if (
         age[i]! > life[i]! ||
         position[i * 2 + 1]! < -6 ||
@@ -82,27 +83,27 @@ export function createEmbers(_grid: RippleGrid): Simulation {
       const { columns, rows, cellWidth, cellHeight, width, height } = grid;
       flow.resize(grid);
       const rising = gust(time);
+      for (let column = 0; column < columns; column++)
+        fuel[column] = bed((column + 0.5) / columns, time);
       // The bed heats the air above it; hot air is buoyant.
       for (let row = 0, i = 0; row < rows; row++) {
         const y = (row + 0.5) * cellHeight;
         const depth = smooth(0.8, 0.97, y / height);
         for (let column = 0; column < columns; column++, i++) {
-          if (depth > 0)
-            heat[i] = Math.max(
-              heat[i]!,
-              depth * bed((column + 0.5) / columns, time) * (1.2 + 1.3 * rising),
-            );
+          if (depth > 0) heat[i] = Math.max(heat[i]!, depth * fuel[column]! * (1.2 + 1.3 * rising));
         }
       }
       const { u, v } = flow;
+      const keepX = Math.exp(-0.4 * dt);
+      const keepY = Math.exp(-0.25 * dt);
       for (let row = 0, i = 0; row < flow.rows; row++) {
         for (let column = 0; column < flow.columns; column++, i++) {
           if (flow.solid[i]) continue;
           const fine = row * 2 * columns + column * 2;
           const warm = heat[fine]! + (column * 2 + 1 < columns ? heat[fine + 1]! : 0);
           v[i] = v[i]! - 140 * warm * dt;
-          u[i] = u[i]! * Math.exp(-0.4 * dt);
-          v[i] = v[i]! * Math.exp(-0.25 * dt);
+          u[i] = u[i]! * keepX;
+          v[i] = v[i]! * keepY;
         }
       }
       const { pointer } = frame;
@@ -142,10 +143,9 @@ export function createEmbers(_grid: RippleGrid): Simulation {
         const y = (row + 0.5) * cellHeight;
         const bank = Math.exp(-(((y / height - 0.95) / 0.07) ** 2));
         for (let column = 0; column < columns; column++, i++) {
-          const x = (column + 0.5) / columns;
           target[i] =
             0.055 +
-            0.6 * bank * bed(x, time) * (0.85 + 0.3 * rising) +
+            0.6 * bank * fuel[column]! * (0.85 + 0.3 * rising) +
             0.16 * smooth(0.04, 0.5, heat[i]!);
         }
       }

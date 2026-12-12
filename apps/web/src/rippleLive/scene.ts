@@ -18,20 +18,6 @@ import { smooth } from "./sim/util";
 const TRANSITION_SECONDS = 1.2;
 const WARMUP_SECONDS = 1.5;
 const FRAME = 1 / 24;
-/** Cards keep a faint, calm trace of the scene so text over them stays readable. */
-const UNDER_SURFACE = 0.22;
-/**
- * Material pressed against a card fades over the last cell or so before the face,
- * so contact reads as a soft edge rather than an outline traced in bright glyphs.
- */
-const SKIN_INNER = 2;
-const SKIN_OUTER = 18;
-const SKIN_FLOOR = 0.42;
-
-function skin(distance: number) {
-  return SKIN_FLOOR + (1 - SKIN_FLOOR) * smooth(SKIN_INNER, SKIN_OUTER, distance);
-}
-
 export const PALETTES = {
   aurora: [13, 15, 31, 38, 92, 105, 191, 248, 222],
   clouds: [17, 16, 29, 81, 72, 114, 233, 222, 255],
@@ -71,7 +57,9 @@ export function createRippleScene(initialScene: RippleSceneId, initialGrid: Ripp
   const previousPalette = palette.slice();
   const frame: SceneFrame = { grid: initialGrid, surfaces, time: 0, dt: 0, pointer: ABSENT };
   let scene = initialScene;
-  let simulation = start(initialScene, 0);
+  let simulation: Simulation | undefined;
+  let pendingClick: { x: number; y: number } | undefined;
+  let pendingType: { x: number; y: number; strength: number } | undefined;
   let lastTime: number | undefined;
   let transitionAt = -Infinity;
 
@@ -79,37 +67,60 @@ export function createRippleScene(initialScene: RippleSceneId, initialGrid: Ripp
     const next = SIMULATIONS[id](frame.grid);
     // Run the scene briefly so it opens mid-motion rather than from rest.
     frame.pointer = ABSENT;
-    frame.dt = FRAME;
-    for (let elapsed = WARMUP_SECONDS; elapsed > 0; elapsed -= FRAME) {
-      frame.time = time - elapsed;
+    frame.dt = 2 * FRAME;
+    for (let n = WARMUP_SECONDS / frame.dt; n > 0; n--) {
+      frame.time = time - n * frame.dt;
       next.step(frame);
     }
     frame.time = time;
     return next;
   }
 
-  function sample(time: number, pointer: RipplePointer = ABSENT, solid?: Uint8Array) {
+  function sample(
+    time: number,
+    pointer: RipplePointer = ABSENT,
+    solid?: Uint8Array,
+    revision?: number,
+  ) {
     const { grid } = frame;
     const cells = grid.columns * grid.rows;
-    surfaces.update(solid, grid);
+    surfaces.update(solid, grid, revision);
+    simulation ??= start(scene, time);
     frame.dt = lastTime === undefined ? 0 : Math.min(2 * FRAME, Math.max(0, time - lastTime));
     frame.time = time;
     frame.pointer = pointer;
+    if (pointer.present && surfaces.isSolid(pointer.x, pointer.y)) {
+      const edge = surfaces.nearestOpen(pointer.x, pointer.y);
+      frame.pointer =
+        edge && (pointer.pressed || surfaces.distanceAt(pointer.x, pointer.y) > -20)
+          ? { ...pointer, ...edge }
+          : ABSENT;
+    }
+    if (pendingClick || pendingType || pointer.present)
+      simulation.prepareSurfaces?.(grid, surfaces);
+    if (pendingClick) {
+      const point = surfaces.nearestOpen(pendingClick.x, pendingClick.y);
+      if (point) simulation.click(point.x, point.y, frame);
+      pendingClick = undefined;
+    }
+    if (pendingType) {
+      const point = surfaces.nearestOpen(pendingType.x, pendingType.y);
+      if (point) simulation.type(point.x, point.y, pendingType.strength, frame);
+      pendingType = undefined;
+    }
     lastTime = time;
     simulation.step(frame);
     field.fill(0, 0, cells);
     simulation.paint(field, frame);
 
     const blend = smooth(0, TRANSITION_SECONDS, time - transitionAt);
-    const { cards, distance } = surfaces;
     const blocked = surfaces.any;
     for (let i = 0; i < cells; i++) {
-      let value = 255 * field[i]!;
-      if (blocked) {
-        const d = distance[i]!;
-        if (cards[i]) value *= UNDER_SURFACE;
-        else if (d < SKIN_OUTER) value *= skin(d);
+      if (blocked && surfaces.solid[i]) {
+        density[i] = 0;
+        continue;
       }
+      let value = 255 * field[i]!;
       if (blend < 1) value = previous[i]! + (value - previous[i]!) * blend;
       density[i] = value < 0 ? 0 : value > 255 ? 255 : value;
     }
@@ -133,7 +144,7 @@ export function createRippleScene(initialScene: RippleSceneId, initialGrid: Ripp
       previousPalette.set(palette);
       transitionAt = animate ? time : -Infinity;
       scene = next;
-      simulation = start(next, time);
+      simulation = undefined;
     },
     /** Restarts the scene on the new grid, fading over from the old picture at the same place. */
     resize(grid: RippleGrid, animate: boolean) {
@@ -149,14 +160,13 @@ export function createRippleScene(initialScene: RippleSceneId, initialGrid: Ripp
       previousPalette.set(palette);
       transitionAt = animate ? frame.time : -Infinity;
       frame.grid = grid;
-      surfaces.update(undefined, grid);
-      simulation = start(scene, frame.time);
+      simulation = undefined;
     },
     click(x: number, y: number) {
-      simulation.click(x, y, frame);
+      pendingClick = { x, y };
     },
     type(x: number, y: number, strength: number) {
-      simulation.type(x, y, strength, frame);
+      pendingType = { x, y, strength };
     },
     /** Forgets the frame clock so the next frame after a pause has no catch-up. */
     pause() {

@@ -28,6 +28,7 @@ export interface SceneFrame {
  * [0, 1] for every cell; values above ~0.12 start to show glyphs.
  */
 export interface Simulation {
+  prepareSurfaces?(grid: RippleGrid, surfaces: Surfaces): void;
   step(frame: SceneFrame): void;
   paint(target: Float32Array, frame: SceneFrame): void;
   click(x: number, y: number, frame: SceneFrame): void;

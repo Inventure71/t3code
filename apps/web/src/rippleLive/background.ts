@@ -133,7 +133,12 @@ export function startRippleLive(canvas: HTMLCanvasElement): (() => void) | undef
     if (!renderer) return;
     if (canvas.width !== grid.width) canvas.width = grid.width;
     if (canvas.height !== grid.height) canvas.height = grid.height;
-    const density = scene.sample(time, tracked, edges.sample(bounds, grid, preferences.bubbles));
+    const density = scene.sample(
+      time,
+      tracked,
+      edges.sample(bounds, grid, preferences.bubbles),
+      edges.revision,
+    );
     renderer.draw(density, scene.palette, grid);
     if (!canvas.hasAttribute("data-painted")) canvas.setAttribute("data-painted", "");
   }
@@ -157,6 +162,7 @@ export function startRippleLive(canvas: HTMLCanvasElement): (() => void) | undef
     if (typing && locate(typing.x, typing.y, typing))
       scene.type(typing.x, typing.y, typing.strength);
     paint();
+    if (!running) return;
     deadline = Math.max(deadline + FRAME_MS, now);
     schedule(performance.now());
   }

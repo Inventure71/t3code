@@ -100,3 +100,58 @@ it("splashes Breakwater when a card drops into the water", () => {
   };
   expect(spray(true)).toBeGreaterThan(spray(false) + 20);
 });
+
+it("keeps narrow channels open and stops fast particles on the incoming face", () => {
+  const grid = createRippleGrid(640, 396);
+  const mask = card(grid, 160, 0, 320, 176);
+  mask.set(card(grid, 160, 198, 320, 11).subarray(18 * grid.columns), 18 * grid.columns);
+  const surfaces = createSurfaces();
+  surfaces.update(mask, grid);
+  expect(surfaces.isSolid(300, 187)).toBe(false);
+  const position = Float32Array.of(300, 225);
+  const velocity = Float32Array.of(0, 900);
+  surfaces.collide(position, velocity, 0, 3, 0.3, 1, 1 / 24);
+  expect(position[1]).toBeLessThan(198);
+  expect(velocity[1]).toBeLessThan(0);
+  mask.fill(0);
+  surfaces.update(mask, grid);
+  expect(surfaces.solid.includes(1)).toBe(false);
+});
+
+it("routes input to the visible side of a viewport-height card, even during scene changes", () => {
+  const grid = createRippleGrid(640, 396);
+  const mask = card(grid, 200, -500, 304, 1500);
+  const surfaces = createSurfaces();
+  surfaces.update(mask, grid);
+  expect(surfaces.nearestOpen(234, 21)?.x).toBeLessThan(200);
+  expect(surfaces.nearestOpen(486, 387)?.x).toBeGreaterThan(504);
+  for (const id of RIPPLE_SCENES) {
+    const scene = createRippleScene(id, grid);
+    scene.sample(0);
+    scene.select(id === "rain" ? "sea" : "rain", 1 / 24, true);
+    const density = scene.sample(1 / 24, undefined, mask);
+    expect(
+      density.some((value, i) => mask[i] && value > 0),
+      id,
+    ).toBe(false);
+  }
+});
+
+it("responds outside a clicked message in every scene", () => {
+  const grid = createRippleGrid(800, 528);
+  const mask = card(grid, 200, 180, 500, 130);
+  for (const id of RIPPLE_SCENES) {
+    const clicked = createRippleScene(id, grid);
+    const quiet = createRippleScene(id, grid);
+    let response = 0;
+    for (let frame = 0; frame < 32; frame++) {
+      if (frame === 12) clicked.click(436, 207);
+      const active = clicked.sample(frame / 24, undefined, mask);
+      const idle = quiet.sample(frame / 24, undefined, mask);
+      for (let i = 0; i < grid.rows * grid.columns; i++) {
+        if (!mask[i]) response = Math.max(response, Math.abs(active[i]! - idle[i]!));
+      }
+    }
+    expect(response, id).toBeGreaterThan(0);
+  }
+});

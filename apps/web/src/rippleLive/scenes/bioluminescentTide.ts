@@ -123,7 +123,7 @@ export function createBioluminescentTide(_grid: RippleGrid): Simulation {
         y += vy * dt + 6 * (random() - 0.5) * dt;
         position[i * 2] = x;
         position[i * 2 + 1] = y;
-        const contact = surfaces.collide(position, velocity, i, 3, 0, 1);
+        const contact = surfaces.collide(position, velocity, i, 3, 0, 1, dt);
         if (contact && contact.impact > 12) value = Math.min(1.3, value + contact.impact * 0.012);
         glow[i] = value;
         x = position[i * 2]!;

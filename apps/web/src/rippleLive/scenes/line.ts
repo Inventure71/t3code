@@ -20,6 +20,7 @@ export function createLine(_grid: RippleGrid): Simulation {
   const rest = new Float32Array(MAX_GRID_COLUMNS);
   const envelope = new Float32Array(MAX_GRID_COLUMNS);
   const hand = createStrandHand();
+  const inverseLengths = new Float32Array(MAX_GRID_COLUMNS);
   const ripples = createWaves();
   let envelopeGrid: RippleGrid | undefined;
   let drift = 0;
@@ -28,6 +29,7 @@ export function createLine(_grid: RippleGrid): Simulation {
   let phase = 0;
 
   return {
+    prepareSurfaces: ripples.syncSurfaces,
     step(frame) {
       const { grid, dt, time, surfaces } = frame;
       const { columns, rows, cellHeight, height } = grid;
@@ -76,6 +78,10 @@ export function createLine(_grid: RippleGrid): Simulation {
       const blocked = surfaces.any;
       const width = 0.157 * height;
       const reach = 3 * width;
+      for (let c = 0; c + 1 < columns; c++) {
+        const dy = ribbon.y[c + 1]! - ribbon.y[c]!;
+        inverseLengths[c] = 1 / (cellWidth * cellWidth + dy * dy);
+      }
       for (let column = 0; column < columns; column++) {
         const x = (column + 0.5) / columns;
         const px = (column + 0.5) * cellWidth;
@@ -108,6 +114,7 @@ export function createLine(_grid: RippleGrid): Simulation {
         for (let row = 0, i = column; row < rows; row++, i += columns) {
           const y = (row + 0.5) * cellHeight;
           let value = 0.04;
+          if (blocked && solid[i]) continue;
           if (row >= first && row < last) {
             let signed = (y - center) * slant;
             if (steep > 0) {
@@ -123,7 +130,7 @@ export function createLine(_grid: RippleGrid): Simulation {
                 const dy = ribbon.y[c + 1]! - ribbon.y[c]!;
                 const t = Math.max(
                   0,
-                  Math.min(1, -(ax * cellWidth + ay * dy) / (cellWidth * cellWidth + dy * dy)),
+                  Math.min(1, -(ax * cellWidth + ay * dy) * inverseLengths[c]!),
                 );
                 const ex = ax + t * cellWidth;
                 const ey = ay + t * dy;

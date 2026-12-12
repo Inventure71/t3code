@@ -8,13 +8,51 @@ const OBSTACLES =
 const FIXED = "[data-chat-composer-main-surface], [data-thread-details-card]";
 /** The docked right panel is opaque, so the scene ends at its left edge. */
 const PANEL = '[data-preview-panel-mode="inline"]';
-const WATCHED = `${VIEWPORT}, ${FIXED}, ${PANEL}`;
-const MAX_VISIBLE_OBSTACLES = 24;
-const MAX_MOUNTED_OBSTACLES = 64;
-const MAX_FIXED = 8;
+const WATCHED = `${VIEWPORT}, ${FIXED}`;
 const CARD_RADIUS = 16;
-/** Re-reads geometry for a moment after a change so CSS transitions land where they end. */
-const SETTLE_MS = 400;
+
+interface Prose {
+  width: number;
+  height: number;
+  lines: DOMRect[];
+}
+
+// The assistant wrapper fills the lane. Only the rendered lines and embedded cards
+// should displace the scene. Cache offsets so scrolling and row moves need no text layout.
+function measureProse(element: Element, box: DOMRect): Prose {
+  const lines: DOMRect[] = [];
+  const range = document.createRange();
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (
+      !node.textContent?.trim() ||
+      node.parentElement?.closest("pre, table, [data-ripple-preview]")
+    )
+      continue;
+    range.selectNodeContents(node);
+    for (const rect of range.getClientRects()) {
+      if (!rect.width || !rect.height) continue;
+      const x = rect.x - box.x;
+      const y = rect.y - box.y;
+      const last = lines.at(-1);
+      if (last && Math.abs(last.y - y) < 3 && x >= last.x && x <= last.right + 12) {
+        last.width = Math.max(last.width, x - last.x + rect.width);
+        last.height = Math.max(last.height, y - last.y + rect.height);
+      } else lines.push(new DOMRect(x, y, rect.width, rect.height));
+    }
+  }
+  for (const block of element.querySelectorAll("pre, table, img, video, canvas")) {
+    const rect = block.getBoundingClientRect();
+    lines.push(new DOMRect(rect.x - box.x, rect.y - box.y, rect.width, rect.height));
+  }
+  for (const line of lines) {
+    line.x -= 5;
+    line.y -= 2;
+    line.width += 10;
+    line.height += 4;
+  }
+  return { width: box.width, height: box.height, lines };
+}
 
 interface TimelineGeometry {
   clip: Element;
@@ -22,7 +60,7 @@ interface TimelineGeometry {
   viewport: DOMRect;
   topAtRead: number;
   leftAtRead: number;
-  obstacles: DOMRect[];
+  obstacles: { box: DOMRect; message: Element | null }[];
 }
 
 /**
@@ -41,7 +79,9 @@ export function createSurfaceEdges(workspace: HTMLElement, onPanelChange: () => 
   let positioned = new Set<Element>();
   let geometryDirty = true;
   let maskDirty = true;
-  let settleUntil = 0;
+  let enabled = false;
+  let revision = 0;
+  let prose = new WeakMap<Element, Prose>();
   let hasEdges = false;
   let lastGrid: RippleGrid | undefined;
   let lastBounds: DOMRect | undefined;
@@ -49,36 +89,63 @@ export function createSurfaceEdges(workspace: HTMLElement, onPanelChange: () => 
   function invalidateGeometry() {
     geometryDirty = true;
     maskDirty = true;
-    settleUntil = performance.now() + SETTLE_MS;
   }
 
   // oxlint-disable-next-line t3code/no-raw-resize-observer -- Invalidates an imperative canvas mask.
   const resize = new ResizeObserver((entries) => {
     if (panel && entries.some(({ target }) => target === panel)) onPanelChange();
-    invalidateGeometry();
+    if (enabled) invalidateGeometry();
   });
-  const changes = new MutationObserver((records) => {
-    if (geometryDirty) return;
-    if (
-      records.some(({ target, type, addedNodes, removedNodes }) => {
-        if (type === "attributes") return target instanceof Element && positioned.has(target);
-        return (
-          timelines.some(
-            ({ clip, scroller }) => clip === target || (scroller ?? clip).contains(target),
-          ) ||
-          [...addedNodes, ...removedNodes].some(
-            (node) =>
-              node instanceof Element && (node.matches(WATCHED) || node.querySelector(WATCHED)),
-          )
-        );
-      })
-    ) {
-      invalidateGeometry();
+
+  function panelEdge() {
+    const next = workspace.querySelector(PANEL);
+    if (next !== panel) {
+      if (panel) resize.unobserve(panel);
+      panel = next;
+      if (panel) resize.observe(panel);
     }
+    const box = panel?.getBoundingClientRect();
+    panelLeft = box && box.width > 1 ? box.left : undefined;
+    return panelLeft;
+  }
+
+  const changes = new MutationObserver((records) => {
+    let checkPanel = false;
+    for (const { target, type, addedNodes, removedNodes } of records) {
+      if (type === "attributes") {
+        if (target === panel || (target instanceof Element && target.matches(PANEL)))
+          checkPanel = true;
+        if (enabled && target instanceof Element && positioned.has(target)) invalidateGeometry();
+        continue;
+      }
+      if (type === "childList") {
+        for (const node of [...addedNodes, ...removedNodes]) {
+          if (!(node instanceof Element)) continue;
+          if (node.matches(PANEL) || node.querySelector(PANEL)) checkPanel = true;
+          if (enabled && !geometryDirty && (node.matches(WATCHED) || node.querySelector(WATCHED)))
+            invalidateGeometry();
+        }
+      }
+      if (!enabled) continue;
+      const element = target instanceof Element ? target : target.parentElement;
+      const message = element?.closest("[data-thread-find-text]");
+      if (message) prose.delete(message);
+      if (message || element?.closest(VIEWPORT)) invalidateGeometry();
+    }
+    const previous = panelLeft;
+    if (checkPanel && panelEdge() !== previous) onPanelChange();
   });
-  changes.observe(root, { childList: true, subtree: true, attributeFilter: ["style"] });
+  function watch() {
+    changes.observe(root, {
+      childList: true,
+      subtree: true,
+      characterData: enabled,
+      attributeFilter: ["style", "data-preview-panel-mode"],
+    });
+  }
+  watch();
   const onScroll = ({ target }: Event) => {
-    if (!(target instanceof Element) || !target.closest(VIEWPORT)) return;
+    if (!enabled || !(target instanceof Element) || !target.closest(VIEWPORT)) return;
     if (timelines.some(({ scroller }) => scroller === target)) maskDirty = true;
     else invalidateGeometry();
   };
@@ -96,7 +163,7 @@ export function createSurfaceEdges(workspace: HTMLElement, onPanelChange: () => 
     }
   }
 
-  function readGeometry(notify: boolean) {
+  function readGeometry() {
     geometryDirty = false;
     const nextObserved = new Set<Element>();
     const nextPositioned = new Set<Element>();
@@ -108,28 +175,24 @@ export function createSurfaceEdges(workspace: HTMLElement, onPanelChange: () => 
       if (scroller) nextObserved.add(scroller);
       const topAtRead = scroller?.scrollTop ?? 0;
       const leftAtRead = scroller?.scrollLeft ?? 0;
-      const obstacles: DOMRect[] = [];
+      const obstacles: TimelineGeometry["obstacles"] = [];
       for (const obstacle of (scroller ?? clip).querySelectorAll(OBSTACLES)) {
-        if (obstacles.length >= MAX_MOUNTED_OBSTACLES) break;
-        obstacles.push(obstacle.getBoundingClientRect());
         track(obstacle, nextObserved, nextPositioned);
+        const box = obstacle.getBoundingClientRect();
+        if (!box.width || !box.height) continue;
+        obstacles.push({
+          box,
+          message: obstacle.hasAttribute("data-thread-find-text") ? obstacle : null,
+        });
       }
       nextTimelines.push({ clip, scroller, viewport, topAtRead, leftAtRead, obstacles });
     }
     const nextFixed: DOMRect[] = [];
     for (const card of root.querySelectorAll(FIXED)) {
-      if (nextFixed.length >= MAX_FIXED) break;
-      const box = card.getBoundingClientRect();
-      if (!box.width || !box.height) continue;
-      nextFixed.push(box);
       track(card, nextObserved, nextPositioned);
+      const box = card.getBoundingClientRect();
+      if (box.width && box.height) nextFixed.push(box);
     }
-    panel = workspace.querySelector(PANEL);
-    const panelBox = panel?.getBoundingClientRect();
-    const edge = panelBox && panelBox.width > 1 ? panelBox.left : undefined;
-    if (notify && edge !== panelLeft) onPanelChange();
-    panelLeft = edge;
-    if (panel) nextObserved.add(panel);
     for (const element of observed) if (!nextObserved.has(element)) resize.unobserve(element);
     for (const element of nextObserved) if (!observed.has(element)) resize.observe(element);
     observed = nextObserved;
@@ -138,22 +201,23 @@ export function createSurfaceEdges(workspace: HTMLElement, onPanelChange: () => 
     fixed = nextFixed;
   }
 
-  /** Client x of the docked right panel's left edge, if one is open. */
-  function panelEdge() {
-    if (geometryDirty) readGeometry(false);
-    return panelLeft;
-  }
-
   function sample(bounds: DOMRect, grid: RippleGrid, obstacles: boolean) {
-    if (performance.now() < settleUntil) {
-      geometryDirty = true;
-      maskDirty = true;
+    if (obstacles !== enabled) {
+      enabled = obstacles;
+      watch();
+      invalidateGeometry();
+      if (!enabled) {
+        for (const element of observed) resize.unobserve(element);
+        observed.clear();
+        positioned.clear();
+        timelines = [];
+        fixed = [];
+        prose = new WeakMap();
+        revision++;
+      }
     }
-    if (geometryDirty) readGeometry(true);
-    if (!obstacles) {
-      lastGrid = undefined;
-      return undefined;
-    }
+    if (!enabled) return undefined;
+    if (geometryDirty) readGeometry();
     if (grid !== lastGrid || bounds !== lastBounds) {
       lastGrid = grid;
       lastBounds = bounds;
@@ -161,6 +225,7 @@ export function createSurfaceEdges(workspace: HTMLElement, onPanelChange: () => 
     }
     if (!maskDirty) return hasEdges ? mask : undefined;
     maskDirty = false;
+    revision++;
     hasEdges = false;
     mask.fill(0);
 
@@ -182,31 +247,27 @@ export function createSurfaceEdges(workspace: HTMLElement, onPanelChange: () => 
       const boxWidth = box.width * scaleX;
       const boxHeight = box.height * scaleY;
       if (!boxWidth || !boxHeight || x > r || y > b || x + boxWidth < l || y + boxHeight < t)
-        return false;
-      hasEdges = true;
+        return;
       const radius = Math.min(CARD_RADIUS * scaleX, boxWidth / 2, boxHeight / 2);
       const firstColumn = Math.max(0, Math.ceil(Math.max(l, x) / cellWidth - 0.5));
       const firstRow = Math.max(0, Math.ceil(Math.max(t, y) / cellHeight - 0.5));
       const lastColumn = Math.min(columns, Math.ceil(Math.min(r, x + boxWidth) / cellWidth - 0.5));
       const lastRow = Math.min(rows, Math.ceil(Math.min(b, y + boxHeight) / cellHeight - 0.5));
+      if (firstColumn >= lastColumn || firstRow >= lastRow) return;
+      hasEdges = true;
       const radiusSquared = radius * radius;
       for (let row = firstRow; row < lastRow; row++) {
         const cy = Math.max(
           0,
           Math.abs((row + 0.5) * cellHeight - y - boxHeight / 2) - boxHeight / 2 + radius,
         );
-        for (let column = firstColumn; column < lastColumn; column++) {
-          const cx = Math.max(
-            0,
-            Math.abs((column + 0.5) * cellWidth - x - boxWidth / 2) - boxWidth / 2 + radius,
-          );
-          if (cx * cx + cy * cy <= radiusSquared) mask[row * columns + column] = 1;
-        }
+        const inset = cy > 0 ? radius - Math.sqrt(Math.max(0, radiusSquared - cy * cy)) : 0;
+        const start = Math.max(firstColumn, Math.ceil((x + inset) / cellWidth - 0.5));
+        const end = Math.min(lastColumn, Math.ceil((x + boxWidth - inset) / cellWidth - 0.5));
+        if (end > start) mask.fill(1, row * columns + start, row * columns + end);
       }
-      return true;
     }
 
-    let visibleObstacles = 0;
     for (const { scroller, viewport, topAtRead, leftAtRead, obstacles } of timelines) {
       const scrollX = scroller ? scroller.scrollLeft - leftAtRead : 0;
       const scrollY = scroller ? scroller.scrollTop - topAtRead : 0;
@@ -214,9 +275,23 @@ export function createSurfaceEdges(workspace: HTMLElement, onPanelChange: () => 
       const top = Math.max(0, (viewport.top - bounds.top) * scaleY);
       const right = Math.min(width, (viewport.right - bounds.left) * scaleX);
       const bottom = Math.min(height, (viewport.bottom - bounds.top) * scaleY);
-      for (const box of obstacles) {
-        if (visibleObstacles >= MAX_VISIBLE_OBSTACLES) break;
-        if (fill(box, scrollX, scrollY, left, top, right, bottom)) visibleObstacles++;
+      for (const { box, message } of obstacles) {
+        const y = box.top - scrollY;
+        if (y >= viewport.bottom || y + box.height <= viewport.top) continue;
+        if (!message) {
+          fill(box, scrollX, scrollY, left, top, right, bottom);
+          continue;
+        }
+        const x = box.left - scrollX;
+        let layout = prose.get(message);
+        if (!layout || layout.width !== box.width || layout.height !== box.height) {
+          layout = measureProse(message, new DOMRect(x, y, box.width, box.height));
+          prose.set(message, layout);
+        }
+        for (const line of layout.lines) {
+          if (y + line.bottom <= viewport.top || y + line.top >= viewport.bottom) continue;
+          fill(line, -x, -y, left, top, right, bottom);
+        }
       }
     }
     for (const box of fixed) fill(box, 0, 0, 0, 0, width, height);
@@ -227,6 +302,9 @@ export function createSurfaceEdges(workspace: HTMLElement, onPanelChange: () => 
   return {
     sample,
     panelEdge,
+    get revision() {
+      return revision;
+    },
     dispose() {
       resize.disconnect();
       changes.disconnect();

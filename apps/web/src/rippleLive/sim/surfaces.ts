@@ -1,7 +1,6 @@
 import { MAX_GRID_CELLS, type RippleGrid } from "../grid";
 
 const FAR = 1e5;
-const CLOSE_GAP = 20;
 
 export interface Contact {
   /** Unit normal pointing out of the surface. */
@@ -17,9 +16,8 @@ export interface Contact {
  * normal and slide around rounded corners instead of snapping between cells.
  */
 export function createSurfaces() {
-  /** The cards exactly as the page draws them. */
-  const cards = new Uint8Array(MAX_GRID_CELLS);
-  /** Cards plus the slits between them that are too narrow to animate. */
+  let revision: number | undefined;
+  let covered = false;
   const solid = new Uint8Array(MAX_GRID_CELLS);
   const distance = new Float32Array(MAX_GRID_CELLS);
   const contact: Contact = { nx: 0, ny: 0, impact: 0 };
@@ -59,30 +57,6 @@ export function createSurfaces() {
     }
   }
 
-  /**
-   * Fills slits narrower than about twice `CLOSE_GAP` between cards, or between a
-   * card and the window edge. Material jammed into a slit only shows as a bright seam.
-   */
-  function closeGaps(nextGrid: RippleGrid) {
-    const { columns, rows, cellWidth, cellHeight, width, height } = nextGrid;
-    const cells = columns * rows;
-    // Chamfer distances run between cell centres; faces sit half a cell closer.
-    const half = 0.25 * (cellWidth + cellHeight);
-    for (let i = 0; i < cells; i++) scratch[i] = cards[i] ? 0 : FAR;
-    chamfer(scratch, nextGrid);
-    for (let row = 0, i = 0; row < rows; row++) {
-      const y = (row + 0.5) * cellHeight;
-      const edgeY = Math.min(y, height - y);
-      for (let column = 0; column < columns; column++, i++) {
-        const x = (column + 0.5) * cellWidth;
-        const near = Math.min(scratch[i]! - half, x, width - x, edgeY) <= CLOSE_GAP;
-        distance[i] = near ? FAR : 0;
-      }
-    }
-    chamfer(distance, nextGrid);
-    for (let i = 0; i < cells; i++) solid[i] = cards[i] || distance[i]! - half > CLOSE_GAP ? 1 : 0;
-  }
-
   function computeDistance(nextGrid: RippleGrid) {
     const cells = nextGrid.columns * nextGrid.rows;
     for (let i = 0; i < cells; i++) distance[i] = solid[i] ? 0 : FAR;
@@ -119,36 +93,65 @@ export function createSurfaces() {
     }
   }
 
-  function update(mask: Uint8Array | undefined, nextGrid: RippleGrid) {
+  function update(mask: Uint8Array | undefined, nextGrid: RippleGrid, nextRevision?: number) {
+    if (grid === nextGrid && nextRevision !== undefined && revision === nextRevision) return;
+    revision = nextRevision;
     const cells = nextGrid.columns * nextGrid.rows;
     let changed = nextGrid !== grid;
     grid = nextGrid;
-    if (!mask) {
-      if (any) {
-        cards.fill(0, 0, cells);
-        solid.fill(0, 0, cells);
-        any = false;
-        changed = true;
-      }
-    } else {
-      let found = false;
+    let count = 0;
+    if (mask) {
       for (let i = 0; i < cells; i++) {
-        const value = mask[i]! ? 1 : 0;
-        if (value) found = true;
-        if (cards[i] !== value) {
-          cards[i] = value;
+        const value = mask[i] ? 1 : 0;
+        count += value;
+        if (solid[i] !== value) {
+          solid[i] = value;
           changed = true;
         }
       }
-      any = found;
+    } else if (any || changed) {
+      solid.fill(0, 0, cells);
+      changed = true;
     }
     if (!changed) return;
     version++;
+    any = count > 0;
+    covered = count === cells;
     if (any) {
-      closeGaps(nextGrid);
       computeDistance(nextGrid);
       computeRuns(nextGrid);
     }
+  }
+
+  // A clipped message can be taller than the window. Search the open ends of
+  // each row, including the side edges of blocks that extend offscreen.
+  function nearestOpen(x: number, y: number) {
+    if (!grid || covered) return;
+    if (!isSolid(x, y)) return { x, y };
+    const { rows, columns, cellWidth, cellHeight } = grid;
+    const column = Math.floor(x / cellWidth);
+    let best = Infinity;
+    let bx = x;
+    let by = y;
+    for (let row = 0; row < rows; row++) {
+      const cy = (row + 0.5) * cellHeight;
+      const dy = (y - cy) ** 2;
+      if (dy >= best) continue;
+      const i = row * columns + column;
+      let cx = x;
+      if (solid[i]) {
+        const left = runStart[i]! > 0 ? (runStart[i]! - 0.5) * cellWidth : -Infinity;
+        const right = runEnd[i]! + 1 < columns ? (runEnd[i]! + 1.5) * cellWidth : Infinity;
+        cx = x - left < right - x ? left : right;
+      }
+      const d = dy + (cx - x) ** 2;
+      if (d < best) {
+        best = d;
+        bx = cx;
+        by = cy;
+      }
+    }
+    return { x: bx, y: by };
   }
 
   /** Signed distance to the nearest surface in px, positive in open space. */
@@ -202,27 +205,56 @@ export function createSurfaces() {
     radius: number,
     bounce: number,
     slide: number,
+    dt = 0,
   ): Contact | undefined {
-    if (!any || !grid) return;
-    const x = positions[index * 2]!;
-    const y = positions[index * 2 + 1]!;
-    const d = distanceAt(x, y);
-    if (d >= radius) return;
-    const step = 0.5 * (grid.cellWidth + grid.cellHeight);
-    let nx = distanceAt(x + step, y) - distanceAt(x - step, y);
-    let ny = distanceAt(x, y + step) - distanceAt(x, y - step);
-    const length = Math.hypot(nx, ny);
-    if (length < 1e-4) {
-      nx = 0;
-      ny = -1;
-    } else {
-      nx /= length;
-      ny /= length;
-    }
-    positions[index * 2] = x + nx * (radius - d);
-    positions[index * 2 + 1] = y + ny * (radius - d);
+    if (!any || !grid || covered) return;
     const vx = velocities[index * 2]!;
     const vy = velocities[index * 2 + 1]!;
+    let x = positions[index * 2]!;
+    let y = positions[index * 2 + 1]!;
+    let d = distanceAt(x, y);
+    const step = Math.min(grid.cellWidth, grid.cellHeight) * 0.5;
+    const travel = Math.max(Math.abs(vx), Math.abs(vy)) * dt;
+    // Test the incoming side before the endpoint can cross a thin wall.
+    if (travel > step && d < radius + 1.5 * travel) {
+      const steps = Math.min(256, Math.ceil(travel / step));
+      for (let n = steps - 1; n > 0; n--) {
+        const t = (dt * n) / steps;
+        const hit = distanceAt(x - vx * t, y - vy * t);
+        if (hit >= radius) continue;
+        x -= vx * t;
+        y -= vy * t;
+        d = hit;
+        break;
+      }
+    }
+    if (d >= radius) return;
+    let nx = distanceAt(x + step, y) - distanceAt(x - step, y);
+    let ny = distanceAt(x, y + step) - distanceAt(x, y - step);
+    let length = Math.hypot(nx, ny);
+    if (d < -step || (length < 1e-4 && isSolid(x, y))) {
+      const open = nearestOpen(x, y);
+      if (!open) return;
+      nx = open.x - x;
+      ny = open.y - y;
+      length = Math.hypot(nx, ny);
+      x = open.x;
+      y = open.y;
+      d = distanceAt(x, y);
+    }
+    if (length < 1e-4) return;
+    nx /= length;
+    ny /= length;
+    const push = Math.max(0, radius - d);
+    positions[index * 2] = x + nx * push;
+    positions[index * 2 + 1] = y + ny * push;
+    if (isSolid(positions[index * 2]!, positions[index * 2 + 1]!)) {
+      const open = nearestOpen(x, y);
+      if (open) {
+        positions[index * 2] = open.x;
+        positions[index * 2 + 1] = open.y;
+      }
+    }
     const normal = vx * nx + vy * ny;
     contact.nx = nx;
     contact.ny = ny;
@@ -237,7 +269,7 @@ export function createSurfaces() {
   }
 
   return {
-    cards,
+    nearestOpen,
     solid,
     distance,
     update,

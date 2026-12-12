@@ -122,7 +122,7 @@ export function createMagneticDust(_grid: RippleGrid): Simulation {
       y += velocity[i * 2 + 1]! * dt;
       position[i * 2] = x;
       position[i * 2 + 1] = y;
-      const contact = surfaces.collide(position, velocity, i, 2.5, 0, 0.85);
+      const contact = surfaces.collide(position, velocity, i, 2.5, 0, 0.85, dt);
       if (contact && !held) {
         // A grain driven square into a face would only crawl; it streams round the
         // card at full pace instead, and the pile thins out rather than caking.

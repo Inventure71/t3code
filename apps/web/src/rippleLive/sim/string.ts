@@ -45,6 +45,20 @@ export function createString() {
     let hit = solidRow(current);
     if (hit < 0) hit = solidRow(current + margin);
     if (hit < 0) hit = solidRow(current - margin);
+    if (Math.abs(current - previous) > cellHeight) {
+      const direction = Math.sign(current - previous);
+      for (
+        let value = previous;
+        Math.abs(value - previous) < Math.abs(current - previous);
+        value += direction * cellHeight
+      ) {
+        const crossed = solidRow(value);
+        if (crossed >= 0) {
+          hit = crossed;
+          break;
+        }
+      }
+    }
     if (hit < 0) return false;
     let up = hit;
     while (up >= 0 && solid[up * columns + column]) up--;
@@ -52,10 +66,11 @@ export function createString() {
     while (down < rows && solid[down * columns + column]) down++;
     const topFace = (up + 1) * cellHeight;
     const bottomFace = down * cellHeight;
-    const aboveY = up >= 0 ? topFace - margin : -Infinity;
-    const belowY = down < rows ? bottomFace + margin : Infinity;
+    const clearance = Math.max(0.1, margin);
+    const aboveY = up >= 0 ? topFace - clearance : -Infinity;
+    const belowY = down < rows ? bottomFace + clearance : Infinity;
     // Stay on the side of the card the node approached from.
-    const reference = current < topFace || current > bottomFace ? current : previous;
+    const reference = previous;
     const goUp =
       reference < topFace || (reference <= bottomFace && current - aboveY < belowY - current);
     const next = goUp && aboveY > -Infinity ? aboveY : belowY < Infinity ? belowY : aboveY;

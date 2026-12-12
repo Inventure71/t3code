@@ -58,7 +58,15 @@ export function createRain(_grid: RippleGrid): Simulation {
       const step = 4;
       const gx = surfaces.distanceAt(x + step, y) - surfaces.distanceAt(x - step, y);
       const gy = surfaces.distanceAt(x, y + step) - surfaces.distanceAt(x, y - step);
-      const length = Math.hypot(gx, gy) || 1;
+      const length = Math.hypot(gx, gy);
+      if (length < 0.001) {
+        const edge = surfaces.nearestOpen(x, y);
+        if (edge) {
+          beads[i * 2] = edge.x;
+          beads[i * 2 + 1] = edge.y;
+        }
+        continue;
+      }
       const speed = Math.min(
         160,
         Math.hypot(beadVelocity[i * 2]!, beadVelocity[i * 2 + 1]!) + 300 * dt,
@@ -71,6 +79,7 @@ export function createRain(_grid: RippleGrid): Simulation {
   }
 
   return {
+    prepareSurfaces: waves.syncSurfaces,
     step(frame) {
       const { time, dt, grid } = frame;
       if (Math.abs(nextDrop - time) > 2) nextDrop = time;
