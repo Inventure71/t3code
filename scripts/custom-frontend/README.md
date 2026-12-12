@@ -109,7 +109,11 @@ projects. You can also turn off sidebar filtering, dim Ripple, hide
 intermediate work and emphasize replies and the composer.
 
 In a long reply, click the pinned question to return to the prompt. Hover
-over the timeline marks for a summary of each turn. Use the bookmark icon
+over a timeline mark or focus the timeline and use the arrow keys to see
+the turn summary. Red means the run failed. Amber **Recovered** means the
+provider confirmed a retry or the same command or tool succeeded with
+matching inputs. A gray ring means at least one failed step has no confirmed
+recovery in the loaded history. Use the bookmark icon
 beside a message or select a passage in a reply and choose **Bookmark**.
 The bookmark count above the conversation opens the list for that thread.
 Bookmarks are local to this frontend on this device.

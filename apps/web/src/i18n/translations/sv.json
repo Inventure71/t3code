@@ -23545,5 +23545,14 @@
   "3f82963faef6f4dc": "När rörelse ska minskas",
   "0fd48f84d50ed32e": "Vid eller under",
   "11c5234a63a58b7b": "Endast vid batteridrift.",
-  "8a2987a9a3e57842": "Vid inaktivitet"
+  "8a2987a9a3e57842": "Vid inaktivitet",
+  "6c96a699ade2a9ee": "Leverantören bekräftade att ett nytt försök lyckades.",
+  "2519feacf672d040": "Samma kommando lyckades vid ett nytt försök.",
+  "a1684fb8204dc6b0": "Samma verktyg lyckades med samma indata.",
+  "9f36490bed90386a": ["Kommandot avslutades med koden ", ["code"], "."],
+  "4ae7bf901fcacafa": [["tool"], " misslyckades."],
+  "bba28cfada090552": "Ett steg misslyckades.",
+  "95b1df94ab8ae65a": "Inget lyckat nytt försök har registrerats för detta steg.",
+  "0af4a9f87c780f10": "Återställt",
+  "ac74882bc491df69": "Obekräftat"
 }

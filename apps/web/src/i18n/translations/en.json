@@ -23404,5 +23404,14 @@
   "3f82963faef6f4dc": "When to reduce motion",
   "0fd48f84d50ed32e": "At or below",
   "11c5234a63a58b7b": "Only while unplugged.",
-  "8a2987a9a3e57842": "When idle"
+  "8a2987a9a3e57842": "When idle",
+  "6c96a699ade2a9ee": "The provider confirmed a successful retry.",
+  "2519feacf672d040": "The same command succeeded on retry.",
+  "a1684fb8204dc6b0": "The same tool succeeded with matching inputs.",
+  "9f36490bed90386a": ["Command exited with code ", ["code"], "."],
+  "4ae7bf901fcacafa": [["tool"], " failed."],
+  "bba28cfada090552": "A step failed.",
+  "95b1df94ab8ae65a": "No matching successful retry was recorded.",
+  "0af4a9f87c780f10": "Recovered",
+  "ac74882bc491df69": "Unconfirmed"
 }

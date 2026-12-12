@@ -1,6 +1,7 @@
-import { SignalDots, type TurnSignal } from "./ReadingTools";
+import { SignalDots } from "./ReadingTools";
+import type { TurnSignals } from "./timelineSignals";
 import { resolveTimelineMinimapPreview, type TimelineMinimapItem } from "./timelineMinimapItems";
-import { Fragment, useRef, useState, type MouseEvent } from "react";
+import { Fragment, useId, useRef, useState, type MouseEvent } from "react";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { Button } from "../ui/button";
@@ -48,7 +49,7 @@ export function TimelineMinimap({
   hasPersistentGutter: boolean;
   hitStrip: { left: number; width: number };
   currentIndex: number | null;
-  signals?: ReadonlyMap<string, ReadonlySet<TurnSignal>> | undefined;
+  signals?: ReadonlyMap<string, TurnSignals> | undefined;
   atEnd: boolean;
   items: ReadonlyArray<TimelineMinimapItem>;
   stripMap: Map<string, HTMLSpanElement>;
@@ -80,6 +81,8 @@ export function TimelineMinimap({
   const activeItem = resolveTimelineMinimapPreview(
     resolvedActiveIndex === null ? null : (items[resolvedActiveIndex] ?? null),
   );
+  const descriptionId = useId();
+  const activeSignals = activeItem ? signals?.get(activeItem.id) : undefined;
   const navigationInteractive =
     resolveTimelineMinimapNavigationInteractive(hitStripWidth) && !passThrough;
   const activeTopPercent =
@@ -177,6 +180,7 @@ export function TimelineMinimap({
             }}
           />
           <button
+            aria-describedby={activeSignals?.dots.size ? descriptionId : undefined}
             aria-label={gt`Jump to message: ${{ text: activeItem?.userText ?? gt`User message` }}`}
             className="absolute inset-y-0 left-0 w-full cursor-pointer bg-transparent before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
             onBlur={() => setActiveIndex(null)}
@@ -227,7 +231,7 @@ export function TimelineMinimap({
           >
             {marks.map((markItems, index) => {
               const dots = signals
-                ? new Set(markItems.flatMap((item) => Array.from(signals.get(item.id) ?? [])))
+                ? new Set(markItems.flatMap((item) => Array.from(signals.get(item.id)?.dots ?? [])))
                 : null;
               const top = `${resolveTimelineMinimapTopPercent(index, markCount)}%`;
               const activeDistance =
@@ -286,8 +290,10 @@ export function TimelineMinimap({
                   <span className="block max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-sm font-medium leading-5">
                     {activeItem.userText ?? <T>User message</T>}
                   </span>
-                  {signals?.get(activeItem.id) && (
-                    <SignalDots signals={signals.get(activeItem.id)!} labels />
+                  {activeSignals && activeSignals.dots.size > 0 && (
+                    <span id={descriptionId}>
+                      <SignalDots signals={activeSignals.dots} labels issue={activeSignals.issue} />
+                    </span>
                   )}
                   {activeItem.assistantText ? (
                     <span

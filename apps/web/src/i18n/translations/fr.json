@@ -23812,5 +23812,14 @@
   "3f82963faef6f4dc": "Quand réduire les animations",
   "0fd48f84d50ed32e": "À partir de ce seuil ou en dessous",
   "11c5234a63a58b7b": "Uniquement sur batterie.",
-  "8a2987a9a3e57842": "En cas d’inactivité"
+  "8a2987a9a3e57842": "En cas d’inactivité",
+  "6c96a699ade2a9ee": "Le fournisseur a confirmé que la nouvelle tentative a réussi.",
+  "2519feacf672d040": "La même commande a réussi lors d’une nouvelle tentative.",
+  "a1684fb8204dc6b0": "Le même outil a réussi avec les mêmes paramètres.",
+  "9f36490bed90386a": ["La commande s’est terminée avec le code ", ["code"], "."],
+  "4ae7bf901fcacafa": ["Échec de ", ["tool"], "."],
+  "bba28cfada090552": "Une étape a échoué.",
+  "95b1df94ab8ae65a": "Aucune nouvelle tentative réussie n’a été enregistrée pour cette étape.",
+  "0af4a9f87c780f10": "Rétabli",
+  "ac74882bc491df69": "Non confirmé"
 }

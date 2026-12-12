@@ -8,8 +8,8 @@ import { createContext, use, useState } from "react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { openAssistantCitation } from "../../lib/assistantCitationNavigation";
 import { readThreadShell } from "../../state/entities";
-import type { TimelineEntry } from "../../session-logic";
-import type { ChatMessage, TurnDiffSummary } from "../../types";
+import type { TurnSignal, TurnSignals } from "./timelineSignals";
+import type { ChatMessage } from "../../types";
 import { Button } from "../ui/button";
 import { Popover, PopoverTrigger, PopoverPopup } from "../ui/popover";
 import {
@@ -203,84 +203,67 @@ export function ReadingBar({
   );
 }
 
-export type TurnSignal = "approval" | "error" | "plan" | "change" | "answer" | "bookmark";
-export function turnSignals(
-  entries: readonly TimelineEntry[],
-  diffs: readonly TurnDiffSummary[],
-  marks: readonly Mark[],
-  rows: readonly MessagesTimelineRow[],
-) {
-  const answers = new Set(
-    rows.flatMap((row) =>
-      row.kind === "message" &&
-      (row.showAssistantMeta || row.assistantMetaBelow) &&
-      !row.assistantCopyStreaming &&
-      (!row.projectedItem || row.projectedItem.item.status === "completed")
-        ? [row.message.id]
-        : [],
-    ),
-  );
-  const signals = new Map<string, Set<TurnSignal>>();
-  const edited = new Set(
-    diffs.filter((d) => d.files.length || d.repositories?.length).map((d) => d.runId),
-  );
-  const saved = new Set(marks.map((mark) => mark.id));
-  let current: Set<TurnSignal> | undefined;
-  for (const entry of entries) {
-    if (entry.kind === "message" && entry.message.role === "user") {
-      current = new Set();
-      signals.set(entry.id, current);
-    }
-    if (!current) continue;
-    if (entry.kind === "message") {
-      const message = entry.message;
-      if (saved.has(message.id)) current.add("bookmark");
-      if (message.runId && edited.has(message.runId)) current.add("change");
-      if (answers.has(message.id) && message.text.trim()) current.add("answer");
-      if (entry.projectedItem?.item.status === "failed") current.add("error");
-    }
-    if (entry.kind === "proposed-plan") current.add("plan");
-    if (entry.kind === "work") {
-      if (entry.entry.tone === "error" || entry.entry.toolLifecycleStatus === "failed")
-        current.add("error");
-      if (entry.entry.changedFiles?.length) current.add("change");
-    }
-    const item =
-      entry.kind === "work"
-        ? entry.entry.projectedItem?.item
-        : entry.kind === "event"
-          ? entry.projectedItem.item
-          : undefined;
-    const type = item?.type ?? (entry.kind === "work" ? entry.entry.itemType : undefined);
-    if (type === "approval_request") current.add("approval");
-    if (type === "file_change") current.add("change");
-    if (item?.status === "failed") current.add("error");
-  }
-  return signals;
-}
-
-const orderedSignals: TurnSignal[] = ["error", "approval", "bookmark", "plan", "change", "answer"];
+const orderedSignals: TurnSignal[] = [
+  "failed",
+  "unconfirmed",
+  "recovered",
+  "approval",
+  "bookmark",
+  "plan",
+  "change",
+  "answer",
+];
 const colors = {
   approval: "bg-warning",
-  error: "bg-error",
+  failed: "bg-error-foreground",
+  recovered: "bg-warning-foreground",
+  unconfirmed: "border border-muted-foreground bg-background",
   plan: "bg-info",
   change: "bg-success",
   answer: "bg-foreground/60",
   bookmark: "bg-primary",
 };
+
+function IssueDetail({ issue }: { issue: NonNullable<TurnSignals["issue"]> }) {
+  const gt = useGT();
+  const { item, outcome } = issue;
+  if (outcome === "failed")
+    return item?.type === "error" ? item.failure.message.slice(0, 200) : null;
+  if (outcome === "recovered") {
+    if (item?.type === "error") return gt`The provider confirmed a successful retry.`;
+    if (item?.type === "command_execution") return gt`The same command succeeded on retry.`;
+    return gt`The same tool succeeded with matching inputs.`;
+  }
+  const reason =
+    item?.type === "command_execution" && item.exitCode != null && item.exitCode !== 0
+      ? gt`Command exited with code ${{ code: item.exitCode }}.`
+      : item?.type === "dynamic_tool" && item.toolName
+        ? gt`${{ tool: item.toolName }} failed.`
+        : gt`A step failed.`;
+  return (
+    <>
+      {reason} {gt`No matching successful retry was recorded.`}
+    </>
+  );
+}
+
 export function SignalDots({
   signals,
   labels = false,
+  issue,
 }: {
   signals: ReadonlySet<TurnSignal>;
   labels?: boolean;
+  issue?: TurnSignals["issue"];
 }) {
   const gt = useGT();
   const visible = orderedSignals.filter((signal) => signals.has(signal));
   const titles = labels
     ? {
         approval: gt`Approval`,
-        error: gt`Error`,
+        failed: gt`Run failed`,
+        recovered: gt`Recovered`,
+        unconfirmed: gt`Unconfirmed`,
         plan: gt`Plan`,
         change: gt`Changes`,
         answer: gt`Final answer`,
@@ -288,19 +271,32 @@ export function SignalDots({
       }
     : null;
   return (
-    <span
-      className={
-        labels
-          ? "mt-1 flex flex-wrap gap-2 text-xs text-muted-foreground"
-          : "absolute top-0 left-0 flex -translate-y-1/2 gap-0.5"
-      }
-    >
-      {(labels ? visible : visible.slice(0, 2)).map((s) => (
-        <span className="flex items-center gap-1" key={s}>
-          <span className={"size-1 rounded-full ring-1 ring-background/60 " + colors[s]} />
-          {titles?.[s]}
+    <>
+      <span
+        className={
+          labels
+            ? "mt-1 flex flex-wrap gap-2 text-xs text-muted-foreground"
+            : "absolute top-0 left-0 flex -translate-y-1/2 gap-0.5"
+        }
+      >
+        {(labels ? visible : visible.slice(0, 2)).map((s) => (
+          <span className="flex items-center gap-1" key={s}>
+            <span
+              className={
+                (labels ? "size-1.5 " : "size-1 ") +
+                "rounded-full ring-1 ring-background/60 " +
+                colors[s]
+              }
+            />
+            {titles?.[s]}
+          </span>
+        ))}
+      </span>
+      {issue && (
+        <span className="mt-1 line-clamp-2 text-xs leading-4 text-pretty wrap-anywhere">
+          <IssueDetail issue={issue} />
         </span>
-      ))}
-    </span>
+      )}
+    </>
   );
 }

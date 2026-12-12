@@ -23775,5 +23775,14 @@
   "3f82963faef6f4dc": "Bewegung reduzieren",
   "0fd48f84d50ed32e": "Bei oder unter",
   "11c5234a63a58b7b": "Nur im Akkubetrieb.",
-  "8a2987a9a3e57842": "Bei Inaktivität"
+  "8a2987a9a3e57842": "Bei Inaktivität",
+  "6c96a699ade2a9ee": "Der Anbieter hat einen erfolgreichen Wiederholungsversuch bestätigt.",
+  "2519feacf672d040": "Derselbe Befehl war beim erneuten Versuch erfolgreich.",
+  "a1684fb8204dc6b0": "Dasselbe Werkzeug war mit denselben Eingaben erfolgreich.",
+  "9f36490bed90386a": ["Befehl mit Code ", ["code"], " beendet."],
+  "4ae7bf901fcacafa": [["tool"], " ist fehlgeschlagen."],
+  "bba28cfada090552": "Ein Schritt ist fehlgeschlagen.",
+  "95b1df94ab8ae65a": "Kein erfolgreicher Wiederholungsversuch für diesen Schritt erfasst.",
+  "0af4a9f87c780f10": "Behoben",
+  "ac74882bc491df69": "Unbestätigt"
 }

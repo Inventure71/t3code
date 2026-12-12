@@ -30,13 +30,8 @@ import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
 import { useRememberGlossExample } from "../../markdown/glossConversation";
 import { isCustomMacFrontend } from "../../customMacFrontend";
-import {
-  ReadingMarks,
-  SaveMessage,
-  ReadingBar,
-  turnSignals,
-  useReadingMarks,
-} from "./ReadingTools";
+import { ReadingMarks, SaveMessage, ReadingBar, useReadingMarks } from "./ReadingTools";
+import { turnSignals, type SignalRun } from "./timelineSignals";
 import { useFocusMode } from "../../customFocus";
 import { useCustomFrontendPreferences } from "../../customFrontendPreferences";
 import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
@@ -366,7 +361,7 @@ interface MessagesTimelineProps {
   timestampFormat: TimestampFormat;
   workspaceRoot: string | undefined;
   skills?: ReadonlyArray<ServerProviderSkill>;
-  runs: ReadonlyArray<HandoffTimelineRun>;
+  runs: ReadonlyArray<HandoffTimelineRun & SignalRun>;
   anchorMessageId: MessageId | null;
   onAnchorReady: (messageId: MessageId, anchorIndex: number) => void;
   onAnchorSizeChanged: (messageId: MessageId, size: number) => void;
@@ -896,7 +891,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const minimapItems = deriveTimelineMinimapItems(rows);
   const signals =
     isCustomMacFrontend && minimapItems.length >= TIMELINE_MINIMAP_MIN_ITEMS
-      ? turnSignals(timelineEntries, turnDiffSummaries, reading.marks, rows)
+      ? turnSignals(timelineEntries, turnDiffSummaries, reading.marks, rows, runsProp, latestRun)
       : undefined;
   const [stickyId, setStickyId] = useState<string | null>(null);
   const stickyPrompt = stickyId

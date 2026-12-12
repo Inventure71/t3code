@@ -23704,5 +23704,14 @@
   "3f82963faef6f4dc": "Cuándo reducir el movimiento",
   "0fd48f84d50ed32e": "Igual o inferior a",
   "11c5234a63a58b7b": "Solo cuando se usa la batería.",
-  "8a2987a9a3e57842": "En reposo"
+  "8a2987a9a3e57842": "En reposo",
+  "6c96a699ade2a9ee": "El proveedor confirmó que el reintento tuvo éxito.",
+  "2519feacf672d040": "El mismo comando funcionó al reintentarlo.",
+  "a1684fb8204dc6b0": "La misma herramienta funcionó con los mismos datos de entrada.",
+  "9f36490bed90386a": ["El comando terminó con el código ", ["code"], "."],
+  "4ae7bf901fcacafa": ["Falló ", ["tool"], "."],
+  "bba28cfada090552": "Un paso ha fallado.",
+  "95b1df94ab8ae65a": "No se registró ningún reintento exitoso de este paso.",
+  "0af4a9f87c780f10": "Recuperado",
+  "ac74882bc491df69": "Sin confirmar"
 }
