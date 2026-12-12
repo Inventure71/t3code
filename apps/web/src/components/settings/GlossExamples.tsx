@@ -6,6 +6,7 @@ import { msg, T, useGT, useMessages } from "gt-react";
 
 import type { useFormatterSettings } from "../../customAppearancePreferences";
 import type { GlossStyle } from "../../glossPreferences";
+import { useGlossModelRevision } from "../../markdown/glossClient";
 import { previewGlossStyle } from "../../markdown/formatterPresentation";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -51,7 +52,8 @@ function GlossExampleNote({
   cache: ExampleCache;
 }) {
   const gt = useGT();
-  const key = JSON.stringify([sample, selection.style, selection.appearance]);
+  const model = useGlossModelRevision(revision !== null);
+  const key = JSON.stringify([sample, selection.style, selection.appearance, model]);
   const enabled = revision !== null && selection.appearance !== "off";
   const [result, setResult] = useState<{ key: string; revision: number; tree: Root | null } | null>(
     null,

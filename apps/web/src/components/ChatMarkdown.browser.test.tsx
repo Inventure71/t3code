@@ -14,6 +14,7 @@ import { useRightPanelStore } from "../rightPanelStore";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
 import { markdownTree } from "../markdown/wordsHast";
+import { getGlossStatus } from "../markdown/glossClient";
 import { prefetchCompletedGlossReply } from "../markdown/formatterPresentation";
 import { useFormatterSettings } from "../customAppearancePreferences";
 
@@ -1766,4 +1767,37 @@ it("reads a list item's word from its text, not from a formula's TeX beside it",
   expect(last && readAloudSourceAt("reply", markdown, last, (last as Text).data.indexOf("x"))).toBe(
     markdown.lastIndexOf("x"),
   );
+});
+
+it("recolors a mounted reply when the same Gloss model name gets a new digest", async () => {
+  let digest = "one";
+  const text = "Ready to ship";
+  const originalFetch = window.fetch;
+  using _fetch = vi.spyOn(window, "fetch").mockImplementation(async (resource, options) => {
+    if (resource === "/gloss-config.json") return Response.json({ token: "a".repeat(64) });
+    if (resource === "http://127.0.0.1:46252/v1/status")
+      return Response.json({
+        state: "ready",
+        latest: "test",
+        models: [{ name: "test", digest }],
+      });
+    if (resource === "http://127.0.0.1:46252/v1/format")
+      return Response.json({
+        model: "test",
+        modelDigest: digest,
+        offsets: "utf16",
+        labels: {
+          spans: [
+            { start: 0, end: 5, label: "good", color: digest === "one" ? "green" : "purple" },
+          ],
+        },
+      });
+    return originalFetch(resource, options);
+  });
+  await using screen = await renderText(text, { formatterPresentation: true });
+  const ready = screen.getByText("Ready", { exact: true });
+  await expect.element(ready).toHaveAttribute("data-gloss-color", "green");
+  digest = "two";
+  await getGlossStatus();
+  await expect.element(ready).toHaveAttribute("data-gloss-color", "purple");
 });

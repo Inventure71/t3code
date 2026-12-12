@@ -1,4 +1,5 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { getProjectionArrayReplacementIndex } from "@t3tools/client-runtime/state/orchestration-v2-projection";
 import type { OrchestrationV2ProjectedTurnItem, ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
@@ -10,33 +11,45 @@ import {
 } from "../customFrontendPreferences";
 import { serializedGlossStyle, subscribeGlossStyle } from "../glossPreferences";
 import { environmentThreadDetails, runningThreadKeepAliveAtom } from "../state/threads";
+import { getGlossStatus, glossModelRevision, subscribeGlossModel } from "./glossClient";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 
 export function createGlossReplyObserver(onComplete: (text: string) => void) {
-  let previous: Map<string, boolean> | undefined;
+  let previous: readonly OrchestrationV2ProjectedTurnItem[] | undefined;
+  const pending = new Set<string>();
   let lastOrdinal = -1;
   return (rows: readonly OrchestrationV2ProjectedTurnItem[]) => {
-    const current = new Map<string, boolean>();
+    if (rows === previous) return false;
     let ordinal = lastOrdinal;
-    for (const row of rows) {
-      if (row.visibility !== "local") continue;
-      ordinal = Math.max(ordinal, row.item.ordinal);
-      const item = row.item;
-      if (item.type !== "assistant_message") continue;
-      const complete = item.status === "completed" && !item.streaming;
-      const prior = previous?.get(item.id);
+    let changed = !previous || rows.length < previous.length;
+    const replacement = previous && getProjectionArrayReplacementIndex(previous, rows);
+    const end = replacement === undefined ? rows.length : replacement + 1;
+    for (let index = replacement ?? 0; index < end; index++) {
+      const row = rows[index]!;
+      const prior = previous?.[index];
+      if (row === prior) continue;
       if (
-        previous &&
-        complete &&
-        !item.textOmitted &&
-        (prior === false || (prior === undefined && item.ordinal > lastOrdinal))
-      ) {
-        onComplete(item.text);
+        prior?.visibility === "local" &&
+        prior.item.type === "assistant_message" &&
+        prior.item.status === "completed"
+      )
+        changed = true;
+      if (row.visibility !== "local") continue;
+      const item = row.item;
+      ordinal = Math.max(ordinal, item.ordinal);
+      if (item.type !== "assistant_message") continue;
+      if (item.status !== "completed" || item.streaming) {
+        pending.add(item.id);
+        continue;
       }
-      current.set(item.id, complete);
+      changed = true;
+      const completed = pending.delete(item.id);
+      if (previous && !item.textOmitted && (completed || item.ordinal > lastOrdinal))
+        onComplete(item.text);
     }
-    previous = current;
+    previous = rows;
     lastOrdinal = ordinal;
+    return changed;
   };
 }
 
@@ -51,26 +64,30 @@ type RecentReply = {
 export function recentGlossReplies(
   rows: readonly OrchestrationV2ProjectedTurnItem[],
 ): readonly RecentReply[] {
-  return rows
-    .flatMap(({ item, visibility }) =>
-      visibility === "local" &&
-      item.type === "assistant_message" &&
-      item.status === "completed" &&
-      !item.streaming &&
-      !item.textOmitted &&
-      item.text.trim()
-        ? [
-            {
-              id: item.id,
-              text: item.text,
-              at: DateTime.toEpochMillis(item.completedAt ?? item.updatedAt),
-              ordinal: item.ordinal,
-            },
-          ]
-        : [],
+  const recent: RecentReply[] = [];
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const { item, visibility } = rows[i]!;
+    if (
+      visibility !== "local" ||
+      item.type !== "assistant_message" ||
+      item.status !== "completed" ||
+      item.streaming ||
+      item.textOmitted ||
+      (recent.length === RECENT_REPLIES && recent[RECENT_REPLIES - 1]!.ordinal >= item.ordinal) ||
+      !item.text.trim()
     )
-    .sort((before, after) => after.ordinal - before.ordinal)
-    .slice(0, RECENT_REPLIES);
+      continue;
+    const at = DateTime.toEpochMillis(item.completedAt ?? item.updatedAt);
+    const index = recent.findIndex((other) => other.ordinal < item.ordinal);
+    recent.splice(index < 0 ? recent.length : index, 0, {
+      id: item.id,
+      text: item.text,
+      at,
+      ordinal: item.ordinal,
+    });
+    if (recent.length > RECENT_REPLIES) recent.pop();
+  }
+  return recent;
 }
 
 export function startGlossReplyObservation(router: AnyRouter, registry: AtomRegistry.AtomRegistry) {
@@ -94,7 +111,7 @@ export function startGlossReplyObservation(router: AnyRouter, registry: AtomRegi
           after.ordinal - before.ordinal,
       );
       for (const { id, text, at, thread } of replies.slice(0, RECENT_REPLIES)) {
-        wanted.set(JSON.stringify([thread, id, at, style]), text);
+        wanted.set(JSON.stringify([thread, id, at, style, glossModelRevision()]), text);
       }
     }
 
@@ -123,28 +140,36 @@ export function startGlossReplyObservation(router: AnyRouter, registry: AtomRegi
   function observe(ref: ScopedThreadRef) {
     const key = scopedThreadKey(ref);
     const atom = environmentThreadDetails.timelineVisibleTurnItemsAtom(ref);
+    const structure = environmentThreadDetails.quietVisibleTurnItemsAtom(ref);
     const consume = createGlossReplyObserver((text) => {
       if (!warmGlossReplies) return;
       void import("./formatterPresentation").then(({ prefetchCompletedGlossReply }) => {
         if (warmGlossReplies) prefetchCompletedGlossReply(text);
       });
     });
-    const read = (rows: readonly OrchestrationV2ProjectedTurnItem[]) => {
+    const read = () => {
       if (!registry.get(environmentThreadDetails.threadAtom(ref))) return;
-      consume(rows);
+      const rows = registry.get(atom);
+      if (!consume(rows)) return;
       recent.set(key, recentGlossReplies(rows));
       reconcileBackfill();
     };
-    const stop = registry.subscribe(atom, read, { immediate: true });
+    const stop = registry.subscribe(structure, read, { immediate: true });
     return () => {
       // The keep-alive set can change on the same update that carries the last reply.
-      read(registry.get(atom));
+      read();
       stop();
       recent.delete(key);
     };
   }
 
   function synchronize() {
+    if (!warmGlossReplies || readFormatterAppearance() === "off") {
+      for (const stop of watched.values()) stop();
+      watched.clear();
+      reconcileBackfill();
+      return;
+    }
     const wanted = new Map<string, ScopedThreadRef>();
     for (const [environmentId, ids] of registry.get(runningThreadKeepAliveAtom)) {
       for (const id of ids) {
@@ -173,12 +198,16 @@ export function startGlossReplyObservation(router: AnyRouter, registry: AtomRegi
 
   registry.subscribe(runningThreadKeepAliveAtom, synchronize, { immediate: true });
   router.subscribe("onResolved", synchronize);
-  subscribeFormatter(reconcileBackfill);
+  subscribeFormatter(synchronize);
+  subscribeGlossModel(reconcileBackfill);
+  window.addEventListener("focus", () => {
+    if (readFormatterAppearance() !== "off") void getGlossStatus();
+  });
   subscribeGlossStyle(reconcileBackfill);
   subscribeCustomFrontendPreferences(() => {
     const next = readCustomFrontendPreferences().warmGlossReplies;
     if (next === warmGlossReplies) return;
     warmGlossReplies = next;
-    reconcileBackfill();
+    synchronize();
   });
 }

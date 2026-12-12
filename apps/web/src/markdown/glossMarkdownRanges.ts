@@ -118,14 +118,14 @@ function lowerBound(length: number, found: (index: number) => boolean) {
   return first;
 }
 
-/** Words exposes positions for some elements but omits them on text. Match its visible prose
- * against positioned Markdown text, and keep only ranges that agree in both document directions. */
-export function glossMarkdownRanges(
-  markdown: string,
-  tree: Root,
-  spans: readonly GlossSpan[],
-): ReadonlyMap<Text, readonly GlossSpan[]> {
-  const leaves: { node: Text; value: string; offsets: Range[] }[] = [];
+type ProseLeaf = { node: Text; value: string; offsets: Range[] };
+type MappedLeaf = { node: Text; offsets: Range[]; at: number };
+type Mapping = { positions: Range[]; leaves: MappedLeaf[] };
+const mappings = new WeakMap<Root, { source: string; mapping: Mapping }>();
+
+/** Words omits positions on text. Keep only matches that agree in both directions. */
+function mapProse(markdown: string, tree: Root): Mapping {
+  const leaves: ProseLeaf[] = [];
   function visit(parent: Root | Root["children"][number]) {
     if (parent.type === "text") {
       const visible = [...parent.value.matchAll(/\S/gu)];
@@ -148,6 +148,7 @@ export function glossMarkdownRanges(
     }
   }
   visit(tree);
+  if (!leaves.length) return { positions: [], leaves: [] };
   const { text, positions } = authoredProse(markdown);
   let forward = 0;
   const starts = leaves.map(({ value }) => {
@@ -155,7 +156,7 @@ export function glossMarkdownRanges(
     if (at >= 0) forward = at + value.length;
     return at;
   });
-  const result = new Map<Text, GlossSpan[]>();
+  const matched: MappedLeaf[] = [];
   let backward = text.length;
   for (let index = leaves.length - 1; index >= 0; index--) {
     const { node, value, offsets } = leaves[index]!;
@@ -164,15 +165,61 @@ export function glossMarkdownRanges(
     if (at < 0) continue;
     backward = at;
     if (at !== starts[index]) continue;
+    matched.push({ node, at, offsets });
+  }
+  return { positions, leaves: matched.reverse() };
+}
+
+export function glossMarkdownRanges(
+  markdown: string,
+  tree: Root,
+  spans: readonly GlossSpan[],
+): ReadonlyMap<Text, readonly GlossSpan[]> {
+  const result = new Map<Text, GlossSpan[]>();
+  if (!spans.length) return result;
+  const paragraph = tree.children.length === 1 ? tree.children[0] : undefined;
+  const plain =
+    paragraph?.type === "element" &&
+    paragraph.tagName === "p" &&
+    isGlossProseElement(paragraph) &&
+    paragraph.children.length === 1
+      ? paragraph.children[0]
+      : paragraph;
+  if (
+    plain?.type === "text" &&
+    plain.value === markdown &&
+    spans.every(
+      ({ start, end }) =>
+        !/\s/.test(markdown[start]!) &&
+        !/\s/.test(markdown[end - 1]!) &&
+        !/[\uDC00-\uDFFF]/.test(markdown[start]!) &&
+        !/[\uD800-\uDBFF]/.test(markdown[end - 1]!),
+    )
+  ) {
+    return new Map([[plain, spans]]);
+  }
+  let cached = mappings.get(tree);
+  if (cached?.source !== markdown) {
+    cached = { source: markdown, mapping: mapProse(markdown, tree) };
+    mappings.set(tree, cached);
+  }
+  const { positions, leaves } = cached.mapping;
+  const ordered = [...spans].sort((a, b) => a.start - b.start);
+  let next = 0;
+  for (const { node, at, offsets } of leaves) {
     const first = positions[at]!.start;
-    const last = positions[at + value.length - 1]!.end;
-    const local = spans.flatMap((span) => {
-      if (span.start >= last || span.end <= first) return [];
-      const from = lowerBound(value.length, (i) => positions[at + i]!.end > span.start);
-      const to = lowerBound(value.length, (i) => positions[at + i]!.start >= span.end);
-      if (from >= to) return [];
-      return [{ ...span, start: offsets[from]!.start, end: offsets[to - 1]!.end }];
-    });
+    const last = positions[at + offsets.length - 1]!.end;
+    while (next < ordered.length && ordered[next]!.end <= first) next++;
+    const local: GlossSpan[] = [];
+    for (let i = next; i < ordered.length; i++) {
+      const span = ordered[i]!;
+      if (span.start >= last) break;
+      if (span.end <= first) continue;
+      const from = lowerBound(offsets.length, (j) => positions[at + j]!.end > span.start);
+      const to = lowerBound(offsets.length, (j) => positions[at + j]!.start >= span.end);
+      if (from < to)
+        local.push({ ...span, start: offsets[from]!.start, end: offsets[to - 1]!.end });
+    }
     if (local.length) result.set(node, local);
   }
   return result;

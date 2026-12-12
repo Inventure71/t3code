@@ -99,3 +99,30 @@ it("fills idle capacity with recent history and abandons queued work after a thr
   await expect(reopened.result).resolves.toEqual([]);
   expect(format).toHaveBeenCalledTimes(3);
 });
+
+it("isolates model changes from cached replies and late responses", async () => {
+  const late = Promise.withResolvers<readonly GlossSpan[]>();
+  let revision = 0;
+  const format = vi.fn(async (text: string) =>
+    text === "in flight" && revision === 0
+      ? late.promise
+      : [{ start: 0, end: 1, label: String(revision) }],
+  );
+  const schedule = createGlossQueue({
+    format,
+    revision: () => revision,
+    currentStyle: () => "balanced",
+    status: async () => "ready",
+  });
+  const visible = (text: string) => schedule(text, "balanced", "visible").result;
+  await expect(visible("cached")).resolves.toMatchObject([{ label: "0" }]);
+  const pending = visible("in flight");
+  await Promise.resolve();
+  revision++;
+  const current = visible("in flight");
+  late.resolve([]);
+  await expect(pending).resolves.toBeNull();
+  await expect(current).resolves.toMatchObject([{ label: "1" }]);
+  await expect(visible("cached")).resolves.toMatchObject([{ label: "1" }]);
+  expect(format).toHaveBeenCalledTimes(4);
+});

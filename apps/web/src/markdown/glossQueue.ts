@@ -3,6 +3,7 @@ import { glossUnavailable, type GlossSpan } from "./glossClient";
 type Spans = readonly GlossSpan[] | null;
 export type GlossPriority = "arrival" | "visible" | "backfill";
 type Job = {
+  revision: number;
   key: string;
   style: string;
   text: string;
@@ -18,8 +19,10 @@ type Job = {
 export function createGlossQueue(input: {
   format: (text: string, style: string) => Promise<Spans | typeof glossUnavailable>;
   currentStyle: () => string | null;
+  revision?: () => number;
   status: () => Promise<"ready" | "loading" | "unavailable">;
 }) {
+  const revision = input.revision ?? (() => 0);
   const cached = new Map<string, readonly GlossSpan[]>();
   const jobs = new Map<string, Job>();
   let running = 0;
@@ -31,6 +34,7 @@ export function createGlossQueue(input: {
 
   function finish(job: Job, result: Spans) {
     jobs.delete(job.key);
+    if (job.revision !== revision()) result = null;
     if (result !== null) {
       cached.set(job.key, result);
       if (cached.size > 96) cached.delete(cached.keys().next().value!);
@@ -53,7 +57,7 @@ export function createGlossQueue(input: {
       retryDelay = ready ? 1_000 : Math.min(retryDelay * 2, 4_000);
       for (const job of jobs.values()) {
         if (job.phase !== "waiting") continue;
-        if (job.style !== style) finish(job, null);
+        if (job.style !== style || job.revision !== revision()) finish(job, null);
         else if (ready) {
           job.phase = "queued";
           job.retried = true;
@@ -67,7 +71,8 @@ export function createGlossQueue(input: {
   function pump() {
     const style = input.currentStyle();
     for (const job of jobs.values()) {
-      if (job.phase !== "running" && job.style !== style) finish(job, null);
+      if (job.phase !== "running" && (job.style !== style || job.revision !== revision()))
+        finish(job, null);
     }
     while (running < 2) {
       const queued = [...jobs.values()].filter((job) => job.phase === "queued");
@@ -107,7 +112,8 @@ export function createGlossQueue(input: {
   }
 
   return function schedule(text: string, style: string, priority: GlossPriority) {
-    const key = `${style}\u0000${text}`;
+    const generation = revision();
+    const key = `${generation}\u0000${style}\u0000${text}`;
     const result = cached.get(key);
     if (result !== undefined) {
       cached.delete(key);
@@ -118,6 +124,7 @@ export function createGlossQueue(input: {
     if (!job) {
       const deferred = Promise.withResolvers<Spans>();
       job = {
+        revision: generation,
         key,
         text,
         style,

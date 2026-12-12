@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { glossColors, type GlossRequestStyle } from "../glossPreferences";
 
 const GLOSS_ORIGIN = "http://127.0.0.1:46252";
@@ -22,6 +23,41 @@ export type GlossSpan = {
 };
 
 export const glossUnavailable = Symbol("glossUnavailable");
+
+let model: string | undefined;
+let revision = 0;
+const listeners = new Set<() => void>();
+
+export function subscribeGlossModel(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export const glossModelRevision = () => revision;
+const inactive = () => 0;
+const skip = () => () => {};
+
+export function useGlossModelRevision(active: boolean) {
+  return useSyncExternalStore(
+    active ? subscribeGlossModel : skip,
+    active ? glossModelRevision : inactive,
+    inactive,
+  );
+}
+
+// Format replies and status checks can cross while Gloss reloads. An older
+// request must never switch the cache back to the previous model.
+function observeModel(started: number, name: unknown, digest: unknown) {
+  if (started !== revision || typeof name !== "string" || typeof digest !== "string") return;
+  const next = JSON.stringify([name, digest]);
+  const changed = model !== undefined && model !== next;
+  model = next;
+  if (!changed) return;
+  revision++;
+  for (const listener of listeners) listener();
+}
 
 let capability: Promise<string | null> | undefined;
 
@@ -61,9 +97,12 @@ export type GlossPalettes = Readonly<Record<string, Readonly<Record<string, stri
 
 async function readGlossDetails(): Promise<{ state: GlossStatus; palettes: GlossPalettes }> {
   try {
+    const started = revision;
     const response = await glossRequest("/v1/status");
     if (response?.ok) {
-      const { state, styles } = (await response.json()) as {
+      const { state, styles, latest, models } = (await response.json()) as {
+        latest?: unknown;
+        models?: Array<{ name: string; digest: string }>;
         state?: unknown;
         styles?: Array<{
           name: string;
@@ -72,6 +111,8 @@ async function readGlossDetails(): Promise<{ state: GlossStatus; palettes: Gloss
         }>;
       };
       if (state === "ready" || state === "loading") {
+        if (Array.isArray(models))
+          observeModel(started, latest, models.find((entry) => entry?.name === latest)?.digest);
         const palettes = Object.fromEntries(
           (Array.isArray(styles) ? styles : [])
             .filter((style) => style?.builtIn && typeof style.name === "string")
@@ -89,14 +130,22 @@ async function readGlossDetails(): Promise<{ state: GlossStatus; palettes: Gloss
   return { state: "unavailable", palettes: {} };
 }
 
+let pendingDetails: ReturnType<typeof readGlossDetails> | undefined;
+function sharedDetails() {
+  pendingDetails ??= readGlossDetails().finally(() => {
+    pendingDetails = undefined;
+  });
+  return pendingDetails;
+}
+
 export function getGlossDetails() {
   // Only the settings panel needs to pick up a newly staged capability between requests.
   capability = loadCapability();
-  return readGlossDetails();
+  return sharedDetails();
 }
 
 export async function getGlossStatus(): Promise<GlossStatus> {
-  return (await readGlossDetails()).state;
+  return (await sharedDetails()).state;
 }
 
 function isGlossSpan(value: unknown, length: number): value is GlossSpan {
@@ -138,6 +187,7 @@ export async function requestGlossSpans(
       },
     },
   };
+  const started = revision;
   let response: Response | null;
   try {
     response = await glossRequest("/v1/format", body);
@@ -147,7 +197,14 @@ export async function requestGlossSpans(
   if (response?.status === 503) return glossUnavailable;
   if (!response?.ok) return null;
   try {
-    const result = (await response.json()) as { offsets?: unknown; labels?: { spans?: unknown } };
+    const result = (await response.json()) as {
+      model?: unknown;
+      modelDigest?: unknown;
+      offsets?: unknown;
+      labels?: { spans?: unknown };
+    };
+    observeModel(started, result.model, result.modelDigest);
+    if (started !== revision) return null;
     return result.offsets === "utf16" && Array.isArray(result.labels?.spans)
       ? result.labels.spans.filter((span: unknown) => isGlossSpan(span, text.length))
       : null;

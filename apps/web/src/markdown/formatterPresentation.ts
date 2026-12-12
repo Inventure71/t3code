@@ -13,7 +13,14 @@ import {
   type GlossRequestStyle,
   type GlossStyle,
 } from "../glossPreferences";
-import { getGlossStatus, glossUnavailable, requestGlossSpans, type GlossSpan } from "./glossClient";
+import {
+  glossModelRevision,
+  useGlossModelRevision,
+  getGlossStatus,
+  glossUnavailable,
+  requestGlossSpans,
+  type GlossSpan,
+} from "./glossClient";
 import { createGlossQueue, type GlossPriority } from "./glossQueue";
 import { glossMarkdownRanges, isGlossProseElement } from "./glossMarkdownRanges";
 
@@ -22,13 +29,14 @@ const schedule = createGlossQueue({
   format: (text, style) => requestGlossSpans(text, JSON.parse(style) as GlossRequestStyle),
   currentStyle: () => (readFormatterAppearance() === "off" ? null : serializedGlossStyle()),
   status: getGlossStatus,
+  revision: glossModelRevision,
 });
 
 function analyzable(text: string) {
   return (
     text.length <= MAX_TEXT_BYTES &&
     Boolean(text.trim()) &&
-    new TextEncoder().encode(text).length <= MAX_TEXT_BYTES
+    (text.length <= MAX_TEXT_BYTES / 3 || new TextEncoder().encode(text).length <= MAX_TEXT_BYTES)
   );
 }
 
@@ -58,10 +66,14 @@ function styleLeaf(
   const boundaries = [
     ...new Set([0, node.value.length, ...spans.flatMap((span) => [span.start, span.end])]),
   ].sort((a, b) => a - b);
+  const ordered = [...spans].sort((a, b) => a.start - b.start);
+  let next = 0;
+  let covering: GlossSpan[] = [];
   return boundaries.slice(0, -1).map((from, index) => {
     const to = boundaries[index + 1]!;
     const child: Text = { type: "text", value: node.value.slice(from, to) };
-    const covering = spans.filter((span) => span.start <= from && span.end >= to);
+    covering = covering.filter((span) => span.end > from);
+    while (next < ordered.length && ordered[next]!.start <= from) covering.push(ordered[next++]!);
     const formats = covering.map((span) => span.format);
     const emphasis = !keepsOwnWeight && formats.includes("bold");
     const italic = formats.includes("italic") || formats.includes("dimItalic");
@@ -151,7 +163,9 @@ export function useFormatterPresentation(
 ): Root {
   const appearance = useMessageFormatterAppearance(enabled && isCustomMacFrontend);
   const styleKey = useMessageGlossStyle(appearance !== "off");
+  const revision = useGlossModelRevision(Boolean(styleKey));
   const [presented, setPresented] = useState<{
+    revision: number;
     source: Root;
     text: string;
     leaves: ReadonlyMap<Text, readonly GlossSpan[]>;
@@ -165,17 +179,18 @@ export function useFormatterPresentation(
     void job.result.then((spans) => {
       if (current && spans?.length) {
         const leaves = glossMarkdownRanges(text, tree, spans);
-        setPresented({ source: tree, text, leaves, styleKey });
+        setPresented({ source: tree, text, leaves, styleKey, revision });
       }
     });
     return () => {
       current = false;
       job.cancel();
     };
-  }, [styleKey, text, tree]);
+  }, [styleKey, text, tree, revision]);
   if (
     appearance === "off" ||
     presented?.source !== tree ||
+    presented.revision !== revision ||
     presented.text !== text ||
     presented.styleKey !== styleKey
   )
