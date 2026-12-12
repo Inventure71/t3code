@@ -1,6 +1,6 @@
 import { labels } from "../../markdown/glossLabels";
 import { ChevronDownIcon, SlidersHorizontalIcon } from "lucide-react";
-import { useCustomFrontendPreferences } from "../../customFrontendPreferences";
+import { GLOSS_SHORTCUTS, useCustomFrontendPreferences } from "../../customFrontendPreferences";
 import { Switch } from "../ui/switch";
 import { useEffect, useRef, useState } from "react";
 import { msg, T, useGT, useMessages } from "gt-react";
@@ -626,7 +626,7 @@ export function GlossSettings({ active }: { active: boolean }) {
           </label>
           <p className="col-span-full text-xs leading-relaxed text-muted-foreground">
             {gt`Gloss formats sent prompts and completed replies on this Mac and saves its requests in its local history.`}{" "}
-            {gt`Hold Option to see the original text. Hover over a highlight to see its category.`}
+            {gt`Hover over a highlight to see its category.`}
           </p>
         </div>
         <GlossExamples saved={saved} draft={draft} onCompare={() => setCustomizing(true)} />
@@ -698,6 +698,21 @@ export function GlossSettings({ active }: { active: boolean }) {
           </div>
         ) : null}
       </form>
+      <SettingsRow
+        {...searchableSetting("gloss-original")}
+        devicePreference
+        control={
+          <GlossSelect
+            label={gt`Hold to hide Gloss`}
+            value={preferences.glossShortcut}
+            options={GLOSS_SHORTCUTS.map((value) => ({
+              value,
+              label: value === "off" ? gt`Off` : value,
+            }))}
+            onChange={(glossShortcut) => updatePreferences({ glossShortcut })}
+          />
+        }
+      />
       <SettingsRow
         {...searchableSetting("gloss-warm-replies")}
         description={gt`Format recent and background replies in advance.`}

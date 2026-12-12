@@ -39,12 +39,38 @@ export function CustomWorkspace() {
     root.dataset.customWorkspace = "";
     root.toggleAttribute("data-focus-dim", active && prefs.focusRipple);
     root.toggleAttribute("data-focus-reading", active && prefs.focusReading);
-    const clear = () => root.removeAttribute("data-gloss-original");
+    let hold: ReturnType<typeof setTimeout> | undefined;
+    const clear = () => {
+      if (hold === undefined) return;
+      clearTimeout(hold);
+      hold = undefined;
+      root.removeAttribute("data-gloss-original");
+    };
+    const reveal = (e: KeyboardEvent) => {
+      if (
+        e.repeat ||
+        e.isComposing ||
+        e.defaultPrevented ||
+        !["Control", "Meta", "Alt", "Shift"].includes(e.key)
+      ) {
+        clear();
+        return;
+      }
+      const chord =
+        (e.ctrlKey ? "⌃" : "") +
+        (e.metaKey ? "⌘" : "") +
+        (e.altKey ? "⌥" : "") +
+        (e.shiftKey ? "⇧" : "");
+      if (chord !== prefs.glossShortcut) {
+        clear();
+        return;
+      }
+      if (hold === undefined) {
+        hold = setTimeout(() => root.toggleAttribute("data-gloss-original", true), 300);
+      }
+    };
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Alt" && e.type === "keyup") clear();
-      if (e.type !== "keydown" || e.defaultPrevented || e.isComposing || e.repeat) return;
-      if (e.key === "Alt" && !e.metaKey && !e.ctrlKey)
-        root.toggleAttribute("data-gloss-original", true);
+      if (e.defaultPrevented || e.isComposing || e.repeat) return;
       if (!e.altKey || !e.metaKey || e.ctrlKey || e.shiftKey) return;
       if (e.code === "KeyF" || e.code === "KeyJ") {
         e.preventDefault();
@@ -54,17 +80,25 @@ export function CustomWorkspace() {
       }
     };
     window.addEventListener("keydown", key);
-    window.addEventListener("keyup", key);
+    window.addEventListener("keydown", reveal, true);
+    window.addEventListener("keyup", clear, true);
+    window.addEventListener("pointerdown", clear, true);
+    window.addEventListener("compositionstart", clear, true);
+    document.addEventListener("visibilitychange", clear);
     window.addEventListener("blur", clear);
     return () => {
       window.removeEventListener("keydown", key);
-      window.removeEventListener("keyup", key);
+      window.removeEventListener("keydown", reveal, true);
+      window.removeEventListener("keyup", clear, true);
+      window.removeEventListener("pointerdown", clear, true);
+      window.removeEventListener("compositionstart", clear, true);
+      document.removeEventListener("visibilitychange", clear);
       window.removeEventListener("blur", clear);
       clear();
       delete root.dataset.customWorkspace;
       root.removeAttribute("data-focus-dim");
       root.removeAttribute("data-focus-reading");
     };
-  }, [active, prefs.focusReading, prefs.focusRipple]);
+  }, [active, prefs.focusReading, prefs.focusRipple, prefs.glossShortcut]);
   return null;
 }

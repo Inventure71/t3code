@@ -312,7 +312,7 @@ function RippleSettings({ active }: { active: boolean }) {
           />
         ) : null}
       </SettingsSection>
-      <RippleControls />
+      <RippleControls active={active} />
       <SettingsSection title={gt`Interactions`}>
         <SettingsRow
           {...searchableSetting("ripple-live-reactive")}

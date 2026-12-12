@@ -6,6 +6,7 @@ import {
 } from "./hooks/useLocalStorage";
 
 const STORAGE_KEY = "t3code:custom-frontend-preferences";
+export const GLOSS_SHORTCUTS = ["⌘⌥⇧", "⌃⌘⇧", "⌥⇧", "off"] as const;
 export const FOCUS_SCOPES = ["thread", "project", "active"] as const;
 export const STASH_SCOPES = ["all", "project", "group"] as const;
 export type StashScope = (typeof STASH_SCOPES)[number];
@@ -26,6 +27,7 @@ const Preferences = Schema.Struct({
   focusRipple: Schema.optionalKey(Schema.Boolean),
   focusTools: Schema.optionalKey(Schema.Boolean),
   focusReading: Schema.optionalKey(Schema.Boolean),
+  glossShortcut: Schema.optionalKey(Schema.Literals(GLOSS_SHORTCUTS)),
   warmGlossReplies: Schema.optionalKey(Schema.Boolean),
 });
 
@@ -47,6 +49,7 @@ const DEFAULT_CUSTOM_FRONTEND_PREFERENCES = {
   focusRipple: true,
   focusTools: true,
   focusReading: true,
+  glossShortcut: GLOSS_SHORTCUTS[0],
   warmGlossReplies: true,
 } satisfies Required<PreferenceOverrides>;
 

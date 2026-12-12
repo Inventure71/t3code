@@ -10,9 +10,10 @@ import { RIPPLE_SCENES, rippleDailyOrder, rippleSlot, type RippleSceneId } from 
 
 const STORAGE_KEY = "t3code:ripple-live-scenes";
 const CLOCK_CHECK_MS = 30_000;
-export const BATTERY_MODES = ["automatic", "always", "never"] as const;
+export const BATTERY_MODES = ["automatic", "low", "always", "never"] as const;
 export const DEFAULT_IDLE_SECONDS = 5;
-export const DEFAULT_IDLE_FPS = 10;
+export const NORMAL_FPS = 24;
+export const DEFAULT_BATTERY_THRESHOLD = 20;
 const RippleLiveSettings = Schema.Struct({
   automatic: Schema.Boolean,
   favorites: Schema.optionalKey(Schema.Array(Schema.Literals(RIPPLE_SCENES))),
@@ -22,6 +23,15 @@ const RippleLiveSettings = Schema.Struct({
   adaptive: Schema.optionalKey(Schema.Boolean),
   battery: Schema.optionalKey(Schema.Union([Schema.Literals(BATTERY_MODES), Schema.Boolean])),
   idleSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 120 }))),
+  batteryThreshold: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })),
+  ),
+  normalFps: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: NORMAL_FPS })),
+  ),
+  reducedFps: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: NORMAL_FPS - 1 })),
+  ),
   idleFps: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 }))),
   bubbles: Schema.Boolean,
   typing: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -43,6 +53,12 @@ export type RipplePreferences = typeof RippleLiveSettings.Type;
 export function batteryMode(settings: RipplePreferences) {
   const { battery } = settings;
   return typeof battery === "boolean" ? (battery ? "always" : "never") : (battery ?? "automatic");
+}
+
+export function motionRates(settings: RipplePreferences) {
+  const normal = settings.normalFps ?? NORMAL_FPS;
+  const reduced = Math.min(normal - 1, settings.reducedFps ?? settings.idleFps ?? 10);
+  return { normal, reduced };
 }
 
 export function rotationScenes(settings: RipplePreferences) {

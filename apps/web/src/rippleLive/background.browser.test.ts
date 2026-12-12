@@ -121,15 +121,21 @@ it("slows idle rendering, wakes on interaction, and stops at zero intensity", as
   Object.defineProperty(canvas, "getContext", { value: () => ({ getExtension: () => null }) });
   const key = "t3code:ripple-live-scenes";
   const original = localStorage.getItem(key);
-  const source = Object.assign(new EventTarget(), { charging: true });
+  const source = Object.assign(new EventTarget(), { charging: true, level: 0.4 });
   using _battery = vi
     .spyOn(navigator as Navigator & { getBattery: () => Promise<typeof source> }, "getBattery")
     .mockResolvedValue(source);
   function configure(
     intensity: number,
-    battery: boolean | "always" | "never" | "automatic" | undefined,
+    battery: boolean | "always" | "never" | "automatic" | "low" | undefined,
     idleSeconds?: number,
     idleFps?: number,
+    options: {
+      normalFps?: number;
+      reducedFps?: number;
+      batteryThreshold?: number;
+      adaptive?: boolean;
+    } = {},
   ) {
     localStorage.setItem(
       key,
@@ -142,6 +148,7 @@ it("slows idle rendering, wakes on interaction, and stops at zero intensity", as
         battery,
         idleSeconds,
         idleFps,
+        ...options,
       }),
     );
     window.dispatchEvent(new StorageEvent("storage", { key }));
@@ -164,8 +171,8 @@ it("slows idle rendering, wakes on interaction, and stops at zero intensity", as
     expect(frames()).toBeGreaterThan(20);
     configure(100, true);
     const battery = frames();
-    expect(battery).toBeGreaterThan(0);
-    expect(battery).toBeLessThanOrEqual(13);
+    expect(battery).toBeGreaterThanOrEqual(9);
+    expect(battery).toBeLessThanOrEqual(11);
     configure(0, true);
     expect(frames()).toBe(0);
     configure(100, true);
@@ -176,21 +183,22 @@ it("slows idle rendering, wakes on interaction, and stops at zero intensity", as
     expect(frames()).toBeGreaterThan(20);
     source.charging = false;
     source.dispatchEvent(new Event("chargingchange"));
-    expect(frames()).toBeLessThanOrEqual(13);
+    expect(frames()).toBe(1);
     vi.advanceTimersByTime(180);
+    expect(frames()).toBe(1);
+    source.charging = true;
+    source.dispatchEvent(new Event("chargingchange"));
     expect(frames()).toBe(1);
     const beforeWake = sample.mock.calls.length;
     el.dispatchEvent(new Event("wheel"));
     vi.advanceTimersByTime(40);
     expect(sample.mock.calls.length).toBeGreaterThan(beforeWake);
-    source.charging = true;
-    source.dispatchEvent(new Event("chargingchange"));
     expect(frames()).toBeGreaterThan(20);
     configure(100, "always", 3, 16);
     el.dispatchEvent(new Event("input"));
-    expect(frames()).toBeLessThanOrEqual(13);
+    expect(frames()).toBeGreaterThanOrEqual(15);
     vi.advanceTimersByTime(3000);
-    expect(frames()).toBeLessThanOrEqual(7);
+    expect(frames()).toBeGreaterThanOrEqual(15);
     configure(100, "never", 3, 16);
     const sceneTime = sample.mock.calls.at(-1)![0];
     const idleFrames = frames();
@@ -198,6 +206,26 @@ it("slows idle rendering, wakes on interaction, and stops at zero intensity", as
     expect(sample.mock.calls.at(-1)![0] - sceneTime).toBeCloseTo(idleFrames / 24, 1);
     el.dispatchEvent(new Event("keydown"));
     expect(frames()).toBeGreaterThan(20);
+
+    const rates = { normalFps: 18, reducedFps: 4, adaptive: false };
+    configure(100, "low", undefined, undefined, rates);
+    await Promise.resolve();
+    source.charging = false;
+    source.dispatchEvent(new Event("chargingchange"));
+    expect(frames()).toBeGreaterThanOrEqual(17);
+    source.level = 0.2;
+    source.dispatchEvent(new Event("levelchange"));
+    expect(frames()).toBe(4);
+    el.dispatchEvent(new Event("input"));
+    expect(frames()).toBe(4);
+    configure(100, "low", undefined, undefined, { ...rates, batteryThreshold: 15 });
+    expect(frames()).toBeGreaterThanOrEqual(17);
+    source.level = 0.14;
+    source.dispatchEvent(new Event("levelchange"));
+    expect(frames()).toBe(4);
+    source.charging = true;
+    source.dispatchEvent(new Event("chargingchange"));
+    expect(frames()).toBeGreaterThanOrEqual(17);
   } finally {
     stop?.();
     el.remove();

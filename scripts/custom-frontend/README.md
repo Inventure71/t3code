@@ -29,15 +29,17 @@ select an excluded scene manually.
 
 Try a scene directly in the preview. Its typing field always reacts and
 acts as a solid surface. The interaction switches below control the chat.
-Set **Intensity** to zero to pause rendering. Turn on **Adaptive motion** to
-choose how long Ripple waits before slowing down (1–120 seconds) and how
-fast it moves while idle (1–20 fps). The defaults are 5 seconds and 10 fps.
-Typing, scrolling or clicking brings it back to full speed.
+Set **Intensity** to zero to pause rendering. Choose a **Normal** speed
+and a slower **Reduced motion** speed (24 and 10 fps by default). Both
+battery saving and inactivity use the same reduced speed. When both apply,
+the scene stays at that speed until both conditions clear. The macOS
+Reduce Motion accessibility setting still makes the background static.
 
-**Battery saver** defaults to **Automatic** and follows the Mac's power
-source. Choose **Always** or **Never** to override it. Your previous manual
-choice carries over. While saving power, Ripple runs at up to 12 fps and,
-with adaptive motion on, at most 6 fps when idle.
+**Battery saver** defaults to **When unplugged**. Choose **Low battery** to
+slow down only when unplugged at or below your chosen percentage (20% by
+default). **Always** and **Never** override the battery trigger. **When idle**
+works independently. Set the delay from 1 to 120 seconds. Typing, scrolling
+or clicking ends idle time.
 
 Try clicking to feed the fish in **Koi Pond**, plant a flower in **Night Garden**
 or scatter sparks in **Meteor Shower**. Drag across **Dunes** to move the sand,
@@ -60,8 +62,9 @@ covered part of the scene sends the pulse to the nearest visible edge.
 
 Open **Settings → Custom → Gloss** to choose text colors, highlights or off
 separately for replies and prompts. Reduce **Highlight density** for fewer
-marks. Hold Option to see the original formatting. Hover over a mark to see
-its category.
+marks. Hold ⌘⌥⇧ for 300 ms to see the original formatting. Release a key
+or press another key to restore Gloss. Use **Hold to hide Gloss** to
+change the shortcut or turn it off. Hover over a mark to see its category.
 Choose **exp-sol** under **T3 presets** for light emphasis and color on
 outcomes, facts, and selected terms and subjects. Expand **Customize style** to tune the
 preset’s colors and confidence settings. Choose an example or an excerpt from

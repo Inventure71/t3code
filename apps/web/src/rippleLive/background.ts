@@ -1,12 +1,15 @@
 import { readRipplePointerMode, subscribeRipplePointerMode } from "../customAppearancePreferences";
 import {
   batteryMode,
-  DEFAULT_IDLE_FPS,
+  DEFAULT_BATTERY_THRESHOLD,
+  motionRates,
+  NORMAL_FPS,
   DEFAULT_IDLE_SECONDS,
   getRippleLiveScene,
   readRippleLiveSettings,
   subscribeToRippleLiveScene,
 } from "../rippleLivePreferences";
+import { readPower, subscribePower } from "./battery";
 import { createRippleGrid } from "./grid";
 import { createRippleScene, PALETTES } from "./scene";
 import type { RipplePointer } from "./scenes/types";
@@ -14,7 +17,7 @@ import { createGlyphAtlas, createRenderer } from "./renderer";
 import { createSurfaceEdges } from "./surfaceEdges";
 import { createTypingWake } from "./typingWake";
 
-const FRAME_MS = 1000 / 24;
+const FRAME_MS = 1000 / NORMAL_FPS;
 const RESIZE_SETTLE_MS = 120;
 const MAX_POINTER_SPEED = 1600;
 /** A sliver left beside a wide right panel is not worth animating. */
@@ -23,24 +26,6 @@ const MIN_STAGE_WIDTH = 96;
 let previewCount = 0;
 const backgrounds = new Set<() => void>();
 const PASSIVE_CAPTURE = { passive: true, capture: true } as const;
-
-type Battery = EventTarget & { readonly charging: boolean };
-function watchBattery(onChange: (onBattery: boolean) => void) {
-  const controller = new AbortController();
-  const power = navigator as Navigator & { getBattery?: () => Promise<Battery> };
-  void power
-    .getBattery?.()
-    .then((battery) => {
-      if (controller.signal.aborted) return;
-      const update = () => onChange(!battery.charging);
-      battery.addEventListener("chargingchange", update, { signal: controller.signal });
-      update();
-    })
-    .catch(() => {
-      /* The standard frame rate remains available if the OS withholds battery state. */
-    });
-  return () => controller.abort();
-}
 
 export function startRippleLive(
   canvas: HTMLCanvasElement,
@@ -72,21 +57,46 @@ export function startRippleLive(
   let preferences = readRippleLiveSettings();
   let lastInput = performance.now();
   let idle = false;
-  let onBattery = false;
+  let rates = motionRates(preferences);
+  let rate = rates.normal;
+  let saving = false;
   let stopBattery: (() => void) | undefined;
-  function reschedule() {
+
+  function updateRate() {
+    const next = idle || saving ? rates.reduced : rates.normal;
+    if (rate === next) return;
+    rate = next;
     if (!running || timer === undefined) return;
     clearTimeout(timer);
     timer = undefined;
     deadline = performance.now();
     frame = requestAnimationFrame(tick);
   }
+
+  function updatePower() {
+    const mode = batteryMode(preferences);
+    const power = readPower();
+    const low =
+      power?.percent != null &&
+      power.percent <= (preferences.batteryThreshold ?? DEFAULT_BATTERY_THRESHOLD);
+    saving =
+      mode === "always" ||
+      (power?.pluggedIn === false && (mode === "automatic" || (mode === "low" && low)));
+    updateRate();
+  }
+
+  function updateIdle(now: number) {
+    const next =
+      !!preferences.adaptive &&
+      now - lastInput >= (preferences.idleSeconds ?? DEFAULT_IDLE_SECONDS) * 1000;
+    if (idle === next) return;
+    idle = next;
+    updateRate();
+  }
+
   function wake() {
     lastInput = performance.now();
-    if (idle) {
-      idle = false;
-      reschedule();
-    }
+    if (idle) updateIdle(lastInput);
   }
   function appearance() {
     const intensity = (preferences.intensity ?? 100) / 100;
@@ -213,8 +223,8 @@ export function startRippleLive(
 
   function tick(now: number) {
     const dt = lastFrame === undefined ? 0 : Math.min(now - lastFrame, FRAME_MS * 2) / 1000;
-    // Advance one normal step per idle frame so the scene slows down with the frame rate.
-    time += idle ? Math.min(dt, FRAME_MS / 1000) : dt;
+    // Cap each simulation step so the scene slows down with the frame rate.
+    time += rate < NORMAL_FPS ? Math.min(dt, FRAME_MS / 1000) : dt;
     lastFrame = now;
     if (pointerListeners) trackPointer(dt);
     const typing = typingWake?.sample();
@@ -222,16 +232,7 @@ export function startRippleLive(
       scene.type(typing.x, typing.y, typing.strength);
     paint();
     if (!running) return;
-    idle =
-      !!preferences.adaptive &&
-      now - lastInput >= (preferences.idleSeconds ?? DEFAULT_IDLE_SECONDS) * 1000;
-    const mode = batteryMode(preferences);
-    const saving = mode === "always" || (mode === "automatic" && onBattery);
-    const rate = idle
-      ? Math.min(preferences.idleFps ?? DEFAULT_IDLE_FPS, saving ? 6 : 20)
-      : saving
-        ? 12
-        : 24;
+    updateIdle(now);
     const interval = 1000 / rate;
     deadline = Math.max(deadline + interval, now);
     schedule(performance.now());
@@ -282,17 +283,14 @@ export function startRippleLive(
   }
 
   function syncWorkspaceEffects() {
-    if (running && batteryMode(preferences) === "automatic") {
-      stopBattery ??= watchBattery((value) => {
-        if (onBattery === value) return;
-        onBattery = value;
-        reschedule();
-      });
+    const mode = batteryMode(preferences);
+    if (running && (mode === "automatic" || mode === "low")) {
+      stopBattery ??= subscribePower(updatePower);
     } else {
       stopBattery?.();
       stopBattery = undefined;
-      onBattery = false;
     }
+    if (running) updatePower();
     if (running && (preview || preferences.typing)) {
       typingWake ??= createTypingWake(workspace!);
     } else {
@@ -306,15 +304,20 @@ export function startRippleLive(
     const sceneChanged = scene.id !== selected;
     scene.select(selected, time, running);
     const next = readRippleLiveSettings();
-    const timingChanged =
-      next.battery !== preferences.battery ||
-      next.adaptive !== preferences.adaptive ||
-      next.idleFps !== preferences.idleFps ||
-      next.idleSeconds !== preferences.idleSeconds;
-    if (preview && (sceneChanged || timingChanged || next.intensity !== preferences.intensity))
+    const nextRates = motionRates(next);
+    if (
+      preview &&
+      (sceneChanged ||
+        nextRates.normal !== rates.normal ||
+        nextRates.reduced !== rates.reduced ||
+        next.intensity !== preferences.intensity ||
+        next.adaptive !== preferences.adaptive ||
+        next.idleSeconds !== preferences.idleSeconds)
+    )
       wake();
     preferences = next;
-    if (timingChanged) reschedule();
+    rates = nextRates;
+    updateIdle(performance.now());
     appearance();
     syncWorkspaceEffects();
     sync();

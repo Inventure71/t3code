@@ -1,7 +1,8 @@
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { render } from "../../../test/render";
+import { fakeTimers, render } from "../../../test/render";
+import { CustomWorkspace } from "../CustomWorkspace";
 import "../../index.css";
 import {
   readFormatterAppearance,
@@ -167,6 +168,53 @@ it("opens Ripple from a schedule search result and lets you return to Gloss", as
   await expect.element(screen.getByRole("button", { name: "Edit schedule" })).toBeVisible();
   await gloss.click();
   await expect.element(gloss).toHaveAttribute("aria-selected", "true");
+});
+
+it("reveals the original only after a deliberate Gloss hold and cancels other shortcuts", async () => {
+  await using screen = await render(
+    <>
+      <CustomWorkspace />
+      <CustomMacAppearanceSettings />
+    </>,
+  );
+  const shortcut = screen.getByRole("combobox", { name: "Hold to hide Gloss" });
+  await expect.element(shortcut).toHaveTextContent("⌘⌥⇧");
+  const original = () => document.documentElement.hasAttribute("data-gloss-original");
+  const chord = { metaKey: true, altKey: true, shiftKey: true };
+  const down = (key: string, flags: KeyboardEventInit) =>
+    window.dispatchEvent(new KeyboardEvent("keydown", { key, ...flags }));
+  {
+    using _timers = fakeTimers();
+    down("Alt", { altKey: true });
+    vi.advanceTimersByTime(400);
+    expect(original()).toBe(false);
+    down("Shift", chord);
+    vi.advanceTimersByTime(299);
+    expect(original()).toBe(false);
+    down("t", chord);
+    vi.advanceTimersByTime(300);
+    expect(original()).toBe(false);
+    down("Meta", chord);
+    vi.advanceTimersByTime(300);
+    expect(original()).toBe(true);
+    window.dispatchEvent(new KeyboardEvent("keyup", { key: "Alt" }));
+    expect(original()).toBe(false);
+  }
+  await shortcut.click();
+  await page.getByRole("option", { name: "⌥⇧", exact: true }).click();
+  {
+    using _timers = fakeTimers();
+    down("Shift", chord);
+    vi.advanceTimersByTime(300);
+    expect(original()).toBe(false);
+    down("Alt", { altKey: true, shiftKey: true });
+    vi.advanceTimersByTime(300);
+    expect(original()).toBe(true);
+    window.dispatchEvent(new Event("blur"));
+    expect(original()).toBe(false);
+  }
+  await shortcut.click();
+  await page.getByRole("option", { name: "⌘⌥⇧", exact: true }).click();
 });
 
 it("edits Gloss in place and shows color groups", async () => {
