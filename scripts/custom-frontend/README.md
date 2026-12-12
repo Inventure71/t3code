@@ -19,11 +19,15 @@ Select **Ripple Live** in **Settings → Appearance**. Saved Ripple Through
 the Grain selections open as Ripple Live. The animation is built into the
 frontend and honors Reduce Motion.
 
-In **Settings → Custom → Ripple**, choose any of the eleven scenes. With
+In **Settings → Custom → Ripple**, choose any of the sixteen scenes. With
 **Auto-switch scenes** on, a manual choice lasts until the displayed switch
 time. With it off, the scene stays selected. **Edit schedule** expands the
 eight daily switch times, and **Reset times** restores the default schedule.
 The rotation plays every scene across those slots.
+
+Try clicking to feed the fish in **Koi Pond**, plant a flower in **Night Garden**
+or scatter sparks in **Meteor Shower**. Drag across **Dunes** to move the sand,
+or follow the glowing paths in **Circuit Board** to send a pulse along them.
 
 **Pointer ripples** offers **Off**, **Click & drag**, and **Hover, click & drag**.
 **Typing ripples** sends waves off the composer's top edge as you type faster.

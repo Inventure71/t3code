@@ -10,6 +10,11 @@ export const RIPPLE_SCENES = [
   "magnetic-dust",
   "bioluminescent-tide",
   "lava-lamp",
+  "koi-pond",
+  "dunes",
+  "night-garden",
+  "meteor-shower",
+  "circuit-board",
 ] as const;
 
 export type RippleSceneId = (typeof RIPPLE_SCENES)[number];

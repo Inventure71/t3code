@@ -40,7 +40,7 @@ const TAB_STYLE =
   "flex min-w-0 cursor-pointer items-center justify-center gap-2 border-b-2 border-transparent px-1 pb-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-active:border-primary data-active:text-foreground [&>svg]:hidden @sm:[&>svg]:block [&>svg]:size-4 [&>svg]:shrink-0 data-active:[&>svg]:text-primary";
 
 // The sheet holds a single frame per scene in rotation order, with no live canvases.
-const SHEET_COLUMNS = 3;
+const SHEET_COLUMNS = 4;
 const SHEET_ROWS = Math.ceil(RIPPLE_SCENES.length / SHEET_COLUMNS);
 
 const SCENE_LABELS = {
@@ -55,6 +55,11 @@ const SCENE_LABELS = {
   "magnetic-dust": msg("Magnetic Dust"),
   "bioluminescent-tide": msg("Bioluminescent Tide"),
   "lava-lamp": msg("Lava Lamp"),
+  "koi-pond": msg("Koi Pond"),
+  dunes: msg("Dunes"),
+  "night-garden": msg("Night Garden"),
+  "meteor-shower": msg("Meteor Shower"),
+  "circuit-board": msg("Circuit Board"),
 } satisfies Record<RippleSceneId, string>;
 
 const POINTER_OPTIONS = {
@@ -203,7 +208,7 @@ function RippleSettings() {
             </Select>
           }
         >
-          <div className="grid grid-cols-4 gap-2 py-3 @sm:grid-cols-6 @2xl:grid-cols-11">
+          <div className="grid grid-cols-4 gap-2 py-3 @lg:grid-cols-8">
             {RIPPLE_SCENES.map((scene, index) => (
               <SharedTooltipTrigger
                 key={scene}

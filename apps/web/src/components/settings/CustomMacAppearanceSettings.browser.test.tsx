@@ -69,7 +69,7 @@ it("saves appearance preferences and rejects duplicate Ripple switch times", asy
   const scenes = screen.getByRole("combobox", { name: "Scene" });
   await scenes.click();
   const menu = page.getByRole("listbox");
-  await expect.element(menu.getByRole("option")).toHaveLength(11);
+  await expect.element(menu.getByRole("option")).toHaveLength(16);
   await menu.getByRole("option", { name: "Magnetic Dust", exact: true }).click();
   expect(getRippleLiveScene()).toBe("magnetic-dust");
   await scenes.click();
@@ -81,6 +81,21 @@ it("saves appearance preferences and rejects duplicate Ripple switch times", asy
   await scenes.click();
   await menu.getByRole("option", { name: "Breakwater", exact: true }).click();
   expect(getRippleLiveScene()).toBe("breakwater");
+
+  for (const [label, id] of [
+    ["Koi Pond", "koi-pond"],
+    ["Dunes", "dunes"],
+    ["Night Garden", "night-garden"],
+    ["Meteor Shower", "meteor-shower"],
+    ["Circuit Board", "circuit-board"],
+    ["Breakwater", "breakwater"],
+  ] as const) {
+    const tile = screen.getByRole("button", { name: label, exact: true });
+    await tile.click();
+    await expect.element(tile).toHaveAttribute("aria-pressed", "true");
+    await expect.element(scenes).toHaveTextContent(label);
+    expect(getRippleLiveScene()).toBe(id);
+  }
 
   const openSchedule = screen.getByRole("button", { name: "Edit schedule" });
   const automatic = screen.getByRole("switch", { name: "Auto-switch scenes" });

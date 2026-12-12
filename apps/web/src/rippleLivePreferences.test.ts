@@ -122,7 +122,7 @@ it("preserves the former pointer switch in the new pointer mode", () => {
   expect(readRipplePointerMode()).toBe("click-drag");
 });
 
-it("keeps eight daily switches while cycling through all eleven scenes", () => {
+it("keeps eight daily switches while cycling through all scenes", () => {
   const start = Date.UTC(2026, 11, 1) / 86_400_000;
   const count = RIPPLE_SCENES.length;
   const block = start + ((count - (start % count)) % count);

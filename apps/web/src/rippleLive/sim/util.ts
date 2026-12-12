@@ -86,3 +86,24 @@ export function stamp(
     }
   }
 }
+
+/** Integrate a thin stroke in glyph space so diagonal lines keep the same weight. */
+export function stroke(
+  target: Float32Array,
+  grid: RippleGrid,
+  x: number,
+  y: number,
+  endX: number,
+  endY: number,
+  brightness: number,
+) {
+  const dx = endX - x;
+  const dy = endY - y;
+  const length = Math.hypot(dx / grid.cellWidth, dy / grid.cellHeight);
+  const steps = Math.max(1, Math.ceil(1.5 * length));
+  const strength = (brightness * length) / steps;
+  for (let i = 0; i < steps; i++) {
+    const t = (i + 0.5) / steps;
+    stamp(target, grid, x + dx * t, y + dy * t, 2, strength);
+  }
+}
