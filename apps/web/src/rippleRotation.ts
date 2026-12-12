@@ -15,6 +15,10 @@ export const RIPPLE_SCENES = [
   "night-garden",
   "meteor-shower",
   "circuit-board",
+  "moon-jellies",
+  "event-horizon",
+  "snowfall",
+  "fireworks",
 ] as const;
 
 export type RippleSceneId = (typeof RIPPLE_SCENES)[number];

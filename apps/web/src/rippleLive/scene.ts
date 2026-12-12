@@ -7,15 +7,19 @@ import { createCircuitBoard } from "./scenes/circuitBoard";
 import { createClouds } from "./scenes/clouds";
 import { createDunes } from "./scenes/dunes";
 import { createEmbers } from "./scenes/embers";
+import { createEventHorizon } from "./scenes/eventHorizon";
+import { createFireworks } from "./scenes/fireworks";
 import { createKoiPond } from "./scenes/koiPond";
 import { createLavaLamp } from "./scenes/lavaLamp";
 import { createLine } from "./scenes/line";
 import { createMagneticDust } from "./scenes/magneticDust";
 import { createMeteorShower } from "./scenes/meteorShower";
+import { createMoonJellies } from "./scenes/moonJellies";
 import { createNightGarden } from "./scenes/nightGarden";
 import { createRain } from "./scenes/rain";
 import { createSea } from "./scenes/sea";
 import { createShore } from "./scenes/shore";
+import { createSnowfall } from "./scenes/snowfall";
 import type { RipplePointer, SceneFrame, Simulation, SimulationFactory } from "./scenes/types";
 import { createSurfaces } from "./sim/surfaces";
 import { smooth } from "./sim/util";
@@ -34,12 +38,16 @@ export const PALETTES = {
   rain: [13, 15, 30, 47, 72, 123, 204, 222, 255],
   "magnetic-dust": [21, 12, 24, 99, 55, 60, 255, 215, 164],
   "bioluminescent-tide": [4, 15, 25, 16, 95, 98, 148, 255, 221],
-  "lava-lamp": [24, 13, 30, 152, 49, 87, 255, 195, 141],
+  "lava-lamp": [25, 8, 39, 203, 47, 55, 255, 219, 129],
   "koi-pond": [19, 15, 28, 116, 52, 55, 255, 225, 182],
   dunes: [23, 16, 19, 108, 69, 32, 255, 233, 165],
   "night-garden": [7, 21, 24, 36, 95, 71, 207, 255, 193],
   "meteor-shower": [10, 13, 35, 48, 68, 130, 213, 243, 255],
   "circuit-board": [17, 12, 32, 80, 54, 123, 238, 211, 255],
+  "moon-jellies": [5, 14, 33, 25, 117, 139, 173, 255, 247],
+  "event-horizon": [11, 10, 25, 145, 71, 37, 255, 237, 177],
+  snowfall: [9, 15, 33, 65, 103, 140, 224, 252, 255],
+  fireworks: [15, 9, 35, 122, 49, 114, 255, 213, 192],
 } satisfies Record<RippleSceneId, readonly number[]>;
 
 const SIMULATIONS: Record<RippleSceneId, SimulationFactory> = {
@@ -59,6 +67,10 @@ const SIMULATIONS: Record<RippleSceneId, SimulationFactory> = {
   "night-garden": createNightGarden,
   "meteor-shower": createMeteorShower,
   "circuit-board": createCircuitBoard,
+  "moon-jellies": createMoonJellies,
+  "event-horizon": createEventHorizon,
+  snowfall: createSnowfall,
+  fireworks: createFireworks,
 };
 
 const ABSENT: RipplePointer = { x: 0, y: 0, vx: 0, vy: 0, present: false, pressed: false };

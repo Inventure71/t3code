@@ -60,6 +60,10 @@ const SCENE_LABELS = {
   "night-garden": msg("Night Garden"),
   "meteor-shower": msg("Meteor Shower"),
   "circuit-board": msg("Circuit Board"),
+  "moon-jellies": msg("Moon Jellies"),
+  "event-horizon": msg("Event Horizon"),
+  snowfall: msg("Snowfall"),
+  fireworks: msg("Fireworks"),
 } satisfies Record<RippleSceneId, string>;
 
 const POINTER_OPTIONS = {
@@ -208,7 +212,7 @@ function RippleSettings() {
             </Select>
           }
         >
-          <div className="grid grid-cols-4 gap-2 py-3 @lg:grid-cols-8">
+          <div className="grid grid-cols-4 gap-2 py-3 @lg:grid-cols-10">
             {RIPPLE_SCENES.map((scene, index) => (
               <SharedTooltipTrigger
                 key={scene}

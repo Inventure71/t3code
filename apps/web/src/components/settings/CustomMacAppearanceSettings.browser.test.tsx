@@ -11,6 +11,7 @@ import {
 import { GLOSS_STYLE_KEY, serializedGlossStyle } from "../../glossPreferences";
 import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
 import { getRippleLiveScene, readRippleLiveSettings } from "../../rippleLivePreferences";
+import { RIPPLE_SCENES } from "../../rippleRotation";
 import { CustomMacAppearanceSettings } from "./CustomMacAppearanceSettings";
 import { requestGlossSpans } from "../../markdown/glossClient";
 
@@ -69,7 +70,7 @@ it("saves appearance preferences and rejects duplicate Ripple switch times", asy
   const scenes = screen.getByRole("combobox", { name: "Scene" });
   await scenes.click();
   const menu = page.getByRole("listbox");
-  await expect.element(menu.getByRole("option")).toHaveLength(16);
+  await expect.element(menu.getByRole("option")).toHaveLength(RIPPLE_SCENES.length);
   await menu.getByRole("option", { name: "Magnetic Dust", exact: true }).click();
   expect(getRippleLiveScene()).toBe("magnetic-dust");
   await scenes.click();
@@ -88,6 +89,10 @@ it("saves appearance preferences and rejects duplicate Ripple switch times", asy
     ["Night Garden", "night-garden"],
     ["Meteor Shower", "meteor-shower"],
     ["Circuit Board", "circuit-board"],
+    ["Moon Jellies", "moon-jellies"],
+    ["Event Horizon", "event-horizon"],
+    ["Snowfall", "snowfall"],
+    ["Fireworks", "fireworks"],
     ["Breakwater", "breakwater"],
   ] as const) {
     const tile = screen.getByRole("button", { name: label, exact: true });
