@@ -6,7 +6,50 @@ import {
   toComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
 
-import { resolveTimelineMinimapPreview } from "./timelineMinimapItems";
+import type { ChatMessage } from "../../types";
+import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
+import { pinnedPromptId, readingPrompts } from "./pinnedPrompt";
+import { deriveTimelineMinimapItems, resolveTimelineMinimapPreview } from "./timelineMinimapItems";
+
+it("keeps the last personal prompt pinned across agent updates and folded question answers", () => {
+  function row(id: string, fields: Partial<ChatMessage> = {}): MessagesTimelineRow {
+    const createdAt = "2026-01-01T00:00:00.000Z";
+    return {
+      kind: "message",
+      id,
+      createdAt,
+      showAssistantMeta: false,
+      showAssistantCopyButton: false,
+      assistantCopyStreaming: false,
+      message: {
+        id: MessageId.make(id),
+        text: id,
+        role: "user",
+        createdAt,
+        updatedAt: createdAt,
+        streaming: false,
+        runId: null,
+        ...fields,
+      },
+    };
+  }
+  const rows = [
+    row("initial"),
+    row("steer", { createdBy: "user", inputIntent: "steer" }),
+    row("worker", { createdBy: "agent", creationSource: "mcp" }),
+    row("async-answer:question", { createdBy: "user", creationSource: "server" }),
+    row("progress", { role: "assistant", streaming: true }),
+    row("next"),
+  ];
+  const prompts = readingPrompts(rows, deriveTimelineMinimapItems(rows));
+  const pin = (start: number, end: number, gaps: number[] = [], clipped = false) =>
+    pinnedPromptId(prompts, { start, end }, gaps, () => clipped);
+  expect(pin(1, 4)).toBeNull();
+  expect(pin(1, 4, [], true)).toBe("steer");
+  expect(pin(2, 4)).toBe("steer");
+  expect(pin(4, 4, [3])).toBeNull();
+  expect(pin(4, 5)).toBeNull();
+});
 
 describe("resolveTimelineMinimapPreview", () => {
   it("previews a quote, a context chip and a file link in the user's message as their text", () => {

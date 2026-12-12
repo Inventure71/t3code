@@ -31,6 +31,7 @@ import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
 import { useRememberGlossExample } from "../../markdown/glossConversation";
 import { isCustomMacFrontend } from "../../customMacFrontend";
 import { ReadingMarks, SaveMessage, ReadingBar, useReadingMarks } from "./ReadingTools";
+import { isPromptClipped, pinnedPromptId, readingPrompts, useEarlierPrompt } from "./pinnedPrompt";
 import { turnSignals, type SignalRun } from "./timelineSignals";
 import { useFocusMode } from "../../customFocus";
 import { useCustomFrontendPreferences } from "../../customFrontendPreferences";
@@ -893,10 +894,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
     isCustomMacFrontend && minimapItems.length >= TIMELINE_MINIMAP_MIN_ITEMS
       ? turnSignals(timelineEntries, turnDiffSummaries, reading.marks, rows, runsProp, latestRun)
       : undefined;
+  const prompts = isCustomMacFrontend ? readingPrompts(rows, minimapItems) : [];
+  const gapSeamsByRow = historyGapSeamsByRow(
+    historyControls?.gaps,
+    rows,
+    timelineRowHistoryEndOrdinal,
+  );
+  const gapRows =
+    isCustomMacFrontend && gapSeamsByRow.size
+      ? rows.flatMap((row, index) => (gapSeamsByRow.has(row.id) ? [index] : []))
+      : [];
   const [stickyId, setStickyId] = useState<string | null>(null);
-  const stickyPrompt = stickyId
-    ? (minimapItems.find((item) => item.id === stickyId) ?? null)
-    : null;
+  const stickyPrompt = stickyId ? (prompts.find((item) => item.id === stickyId) ?? null) : null;
   const minimapRowIndices = minimapItems.map((item) => item.rowIndex);
   const restoreRowIndex =
     restoringThreadPosition && rememberedPosition?.atEnd === false
@@ -1115,14 +1124,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
         : state.scroll;
     const visibleRange = resolveTimelineMinimapVisibleRange({ ...state, scroll });
     if (isCustomMacFrontend) {
-      const first = visibleRange.start;
-      const show =
-        first != null &&
-        rows[first]?.kind === "message" &&
-        rows[first].message.role === "assistant" &&
-        (state.sizeAtIndex(first) ?? 0) > state.scrollLength * 0.68;
-      const prompt = show ? minimapItems.findLast((item) => item.rowIndex < first) : undefined;
-      setStickyId(prompt?.id ?? null);
+      setStickyId(
+        pinnedPromptId(prompts, visibleRange, gapRows, (index) =>
+          isPromptClipped(state.elementAtIndex(index), viewport),
+        ),
+      );
     }
     // Long threads share a strip between items; it is in view if any of them is.
     const stripsInView = new Map<HTMLSpanElement, boolean>();
@@ -1226,17 +1232,22 @@ const ConversationTimeline = memo(function ConversationTimeline({
     }
   };
 
-  const gapSeamsByRow = historyGapSeamsByRow(
-    historyControls?.gaps,
-    rows,
-    timelineRowHistoryEndOrdinal,
-  );
   const historyAutoLoadSuppressed =
     restoringThreadPosition ||
     settlingListIdentity !== null ||
     findActive ||
     citationPositioning ||
     anchoredEndSpace !== undefined;
+  useEarlierPrompt(
+    listIdentityKey,
+    isCustomMacFrontend &&
+      !syncing &&
+      !historyAutoLoadSuppressed &&
+      rows.length > 0 &&
+      prompts.length === 0
+      ? historyControls
+      : undefined,
+  );
   const historyAutoLoadRef = useRef<ThreadHistoryAutoLoadState>(
     INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
   );

@@ -108,8 +108,10 @@ conversation or **All active work** to include running threads across
 projects. You can also turn off sidebar filtering, dim Ripple, hide
 intermediate work and emphasize replies and the composer.
 
-In a long reply, click the pinned question to return to the prompt. Hover
-over a timeline mark or focus the timeline and use the arrow keys to see
+When your message scrolls out of view, click its pinned preview to jump
+back. Agent updates and tool calls leave your message pinned.
+
+Hover over a timeline mark or focus the timeline and use the arrow keys to see
 the turn summary. Red means the run failed. Amber **Recovered** means the
 provider confirmed a retry or the same command or tool succeeded with
 matching inputs. A gray ring means at least one failed step has no confirmed
