@@ -16024,7 +16024,16 @@
   "e05df18a60c4310e": "Politique partagée",
   "1a242d5421628927": "Détermine si le travail en arrière-plan peut s’exécuter après le déclenchement d’un intervalle abonné.",
   "77fdf9a4e5c0285d": "Actualiser l’état des branches distantes en arrière-plan.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "seconde", "other": "secondes" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "seconde",
+        "other": "secondes"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervalle de santé des fournisseurs",
   "bae66b38e31db722": "Actualise la disponibilité, les versions et l’état d’authentification des fournisseurs. Les mises à jour du catalogue de modèles suivent les vérifications de mise à jour des fournisseurs.",
   "4105164e21ea3baf": "Moniteur d’alimentation de l’hôte",
@@ -21495,7 +21504,6 @@
     ]
   ],
   "edb38fdc9f7c97fa": "Brouillon non envoyé",
-  "90a349d827d1dcf5": "Abandonner le brouillon",
   "849be05c37ee95a4": "Déposer des dossiers nécessite l’app de bureau",
   "02851d34961b46f1": "Les navigateurs ne partagent pas les chemins des dossiers. Utilisez Ajouter un projet pour choisir un dossier.",
   "559c03ba240f117f": "Le serveur de cet ordinateur n’est pas encore connecté",
@@ -21641,9 +21649,6 @@
   "b0b811c800c8af57": "Désépingler le fil",
   "4851fe12e61ec84b": "Ignorer la notification Réveillé",
   "4fca00950ff1db87": "Régénération du titre",
-  "6bf3499c98fc67f2": "Réveillé",
-  "467c8192b9726ba6": "Rouvrir le fil",
-  "9e8470dfcf1004d6": "Clore le fil",
   "a50ebf873ed7e8af": [
     [
       "count",
@@ -23680,7 +23685,6 @@
   "d3c772c2b876f96d": "Réserve du projet",
   "bc6b43102541cf0b": "Réserve du groupe",
   "8d3ea5354aa06b55": "Thread group",
-  "574edc72a3973db4": "Sidebar & Composer",
   "9eccae11c9ff1fc9": "Urgent",
   "6815b0b240767158": "Afficher la section Urgent",
   "14d123a0fc4db33e": "barre latérale questions saisie sécurisée demandes",
@@ -23739,5 +23743,8 @@
   "8dcf6f51fc72a27a": "Délégué par",
   "1a7607803e04e69e": "Transfert de contexte",
   "775fa071d218db74": "Parent",
-  "5c1f40cfdb016aa8": "Dérivé"
+  "5c1f40cfdb016aa8": "Dérivé",
+  "f3fe356f675f1996": "Rétablir les réglages par défaut des trois onglets sur ce Mac ? Vos prompts enregistrés et vos brouillons de messages seront conservés.",
+  "4b6fe0557dcad2a2": "Interactions",
+  "294bfc30bc0c5819": "Réponse non lue dans le chat latéral"
 }

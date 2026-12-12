@@ -1,4 +1,6 @@
 import { Tabs } from "@base-ui/react/tabs";
+import { CheckIcon, PanelLeftIcon, PaintbrushIcon, WavesIcon } from "lucide-react";
+import sceneSheet from "../../assets/ripple-scenes.webp";
 import { useLocation } from "@tanstack/react-router";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { msg, T, useGT, useMessages } from "gt-react";
@@ -24,6 +26,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collaps
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { GlossSettings } from "./GlossSettings";
@@ -32,6 +35,13 @@ import { resetGroupSmartPreferences } from "../sidebar/groupSmartPreferences";
 import { useCustomFrontendPreferences } from "../../customFrontendPreferences";
 import { CustomSidebarAndComposerSettings, ResetCustomPreferences } from "./CustomFrontendSettings";
 import { CustomFrontendHealthStatus } from "../desktop/CustomFrontendHealth";
+
+const TAB_STYLE =
+  "flex min-w-0 cursor-pointer items-center justify-center gap-2 border-b-2 border-transparent px-1 pb-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-active:border-primary data-active:text-foreground [&>svg]:hidden @sm:[&>svg]:block [&>svg]:size-4 [&>svg]:shrink-0 data-active:[&>svg]:text-primary";
+
+// The sheet holds a single frame per scene in rotation order, with no live canvases.
+const SHEET_COLUMNS = 3;
+const SHEET_ROWS = Math.ceil(RIPPLE_SCENES.length / SHEET_COLUMNS);
 
 const SCENE_LABELS = {
   aurora: msg("Aurora"),
@@ -85,14 +95,13 @@ export function CustomMacAppearanceSettings() {
   if (hash !== navigation.hash) setNavigation({ hash, view: targetView ?? navigation.view });
   return (
     <SettingsPageContainer
+      className="gap-5"
       searchTargetFallbacks={{
-        "gloss-colors": "gloss-style",
-        "gloss-advanced": "gloss-style",
         "ripple-switch-times": "ripple-live-auto",
       }}
     >
-      <CustomFrontendHealthStatus />
       <Tabs.Root
+        className="@container"
         value={navigation.view}
         onValueChange={(value) => {
           if (typeof value === "string") setNavigation({ hash, view: value });
@@ -100,49 +109,46 @@ export function CustomMacAppearanceSettings() {
       >
         <Tabs.List
           aria-label={gt`Custom settings`}
-          className="mb-5 inline-flex flex-wrap gap-1 rounded-lg bg-muted p-1"
+          className="mb-5 flex items-stretch gap-4 border-b border-border/70 @sm:gap-7"
         >
-          <Tabs.Tab
-            value="gloss"
-            className="rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-active:bg-background data-active:text-foreground data-active:shadow-xs"
-          >
+          <Tabs.Tab value="gloss" className={TAB_STYLE}>
+            <PaintbrushIcon aria-hidden="true" />
             <T>Gloss</T>
           </Tabs.Tab>
-          <Tabs.Tab
-            value="ripple"
-            className="rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-active:bg-background data-active:text-foreground data-active:shadow-xs"
-          >
+          <Tabs.Tab value="ripple" className={TAB_STYLE}>
+            <WavesIcon aria-hidden="true" />
             <T>Ripple</T>
           </Tabs.Tab>
-          <Tabs.Tab
-            value="sidebar"
-            className="rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-active:bg-background data-active:text-foreground data-active:shadow-xs"
-          >
+          <Tabs.Tab value="sidebar" className={TAB_STYLE}>
+            <PanelLeftIcon aria-hidden="true" />
             <T>Sidebar &amp; Composer</T>
           </Tabs.Tab>
         </Tabs.List>
-        <Tabs.Panel value="gloss">
-          <GlossSettings key={resetKey} />
+        <Tabs.Panel value="gloss" keepMounted>
+          <GlossSettings key={resetKey} active={navigation.view === "gloss"} />
         </Tabs.Panel>
-        <Tabs.Panel value="ripple">
+        <Tabs.Panel value="ripple" keepMounted>
           <RippleSettings key={resetKey} />
         </Tabs.Panel>
         <Tabs.Panel value="sidebar">
           <CustomSidebarAndComposerSettings />
         </Tabs.Panel>
       </Tabs.Root>
-      <ResetCustomPreferences
-        onReset={() => {
-          resetCustom();
-          resetGroupSmartPreferences();
-          setFormatter("colors");
-          setGloss(DEFAULT_GLOSS_STYLE);
-          setRipple({ switchMinutes: DEFAULT_RIPPLE_SWITCH_MINUTES });
-          setPointerMode(DEFAULT_RIPPLE_POINTER_MODE);
-          setLive(DEFAULT_RIPPLE_LIVE_SETTINGS);
-          setResetKey((current) => current + 1);
-        }}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border/60 pt-3">
+        <CustomFrontendHealthStatus />
+        <ResetCustomPreferences
+          onReset={() => {
+            resetCustom();
+            resetGroupSmartPreferences();
+            setFormatter("colors");
+            setGloss(DEFAULT_GLOSS_STYLE);
+            setRipple({ switchMinutes: DEFAULT_RIPPLE_SWITCH_MINUTES });
+            setPointerMode(DEFAULT_RIPPLE_POINTER_MODE);
+            setLive(DEFAULT_RIPPLE_LIVE_SETTINGS);
+            setResetKey((current) => current + 1);
+          }}
+        />
+      </div>
     </SettingsPageContainer>
   );
 }
@@ -163,104 +169,141 @@ function RippleSettings() {
           nextSwitch,
         );
 
+  function chooseScene(scene: RippleSceneId) {
+    setLive((current) => ({ ...current, selection: selectRippleLiveScene(scene) }));
+  }
+
   return (
-    <SettingsSection id="custom-mac-appearance" title={gt`Ripple`}>
-      <SettingsRow
-        {...searchableSetting("ripple-live-scene")}
-        description={
-          live.automatic ? gt`Your choice lasts until the next scheduled switch.` : undefined
-        }
-        devicePreference
-        control={
-          <Select
-            value={activeScene}
-            onValueChange={(value) => {
-              const scene = RIPPLE_SCENES.find((id) => id === value);
-              if (scene)
-                setLive((current) => ({ ...current, selection: selectRippleLiveScene(scene) }));
-            }}
-          >
-            <SelectTrigger size="sm" aria-label={gt`Scene`}>
-              <SelectValue>{messages(SCENE_LABELS[activeScene])}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup align="end" alignItemWithTrigger={false}>
-              {RIPPLE_SCENES.map((scene) => (
-                <SelectItem key={scene} value={scene}>
-                  {messages(SCENE_LABELS[scene])}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        }
-      />
-      <SettingsRow
-        {...searchableSetting("ripple-live-auto")}
-        description={nextSwitchTime ? gt`Next switch at ${{ time: nextSwitchTime }}` : undefined}
-        devicePreference
-        control={
-          <Switch
-            checked={live.automatic}
-            onCheckedChange={(automatic) => {
-              const selection = selectRippleLiveScene(getRippleLiveScene());
-              setLive((current) => ({ ...current, automatic, selection }));
-            }}
-            aria-label={gt`Auto-switch scenes`}
-          />
-        }
-      />
-      {live.automatic ? (
-        <RippleScheduleEditor
-          times={ripple.switchMinutes}
-          onSave={(switchMinutes) => setRipple({ switchMinutes })}
+    <div className="space-y-5">
+      <SettingsSection id="custom-mac-appearance" title={gt`Ripple`} hideTitle>
+        <SettingsRow
+          {...searchableSetting("ripple-live-scene")}
+          description={
+            live.automatic ? gt`Your choice lasts until the next scheduled switch.` : undefined
+          }
+          devicePreference
+          control={
+            <Select
+              value={activeScene}
+              onValueChange={(value) => {
+                const scene = RIPPLE_SCENES.find((id) => id === value);
+                if (scene) chooseScene(scene);
+              }}
+            >
+              <SelectTrigger size="sm" aria-label={gt`Scene`}>
+                <SelectValue>{messages(SCENE_LABELS[activeScene])}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {RIPPLE_SCENES.map((scene) => (
+                  <SelectItem key={scene} value={scene}>
+                    {messages(SCENE_LABELS[scene])}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        >
+          <div className="grid grid-cols-4 gap-2 py-3 @sm:grid-cols-6 @2xl:grid-cols-11">
+            {RIPPLE_SCENES.map((scene, index) => (
+              <SharedTooltipTrigger
+                key={scene}
+                label={messages(SCENE_LABELS[scene])}
+                render={
+                  <button
+                    type="button"
+                    aria-label={messages(SCENE_LABELS[scene])}
+                    aria-pressed={scene === activeScene}
+                    onClick={() => chooseScene(scene)}
+                    className="relative aspect-[48/31] cursor-pointer rounded-md ring-1 ring-border/60 ring-inset outline-none hover:ring-foreground/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-pressed:ring-2 aria-pressed:ring-primary aria-pressed:ring-inset"
+                    style={{
+                      backgroundImage: `url(${sceneSheet})`,
+                      backgroundSize: `${SHEET_COLUMNS * 100}% ${SHEET_ROWS * 100}%`,
+                      backgroundPosition: `${((index % SHEET_COLUMNS) * 100) / (SHEET_COLUMNS - 1)}% ${(Math.floor(index / SHEET_COLUMNS) * 100) / (SHEET_ROWS - 1)}%`,
+                    }}
+                  />
+                }
+              >
+                {scene === activeScene ? (
+                  <CheckIcon
+                    aria-hidden="true"
+                    className="absolute right-1 bottom-1 size-4 rounded-full bg-primary p-0.5 text-primary-foreground"
+                  />
+                ) : null}
+              </SharedTooltipTrigger>
+            ))}
+          </div>
+        </SettingsRow>
+        <SettingsRow
+          {...searchableSetting("ripple-live-auto")}
+          description={nextSwitchTime ? gt`Next switch at ${{ time: nextSwitchTime }}` : undefined}
+          devicePreference
+          control={
+            <Switch
+              checked={live.automatic}
+              onCheckedChange={(automatic) => {
+                const selection = selectRippleLiveScene(getRippleLiveScene());
+                setLive((current) => ({ ...current, automatic, selection }));
+              }}
+              aria-label={gt`Auto-switch scenes`}
+            />
+          }
         />
-      ) : null}
-      <SettingsRow
-        {...searchableSetting("ripple-live-reactive")}
-        devicePreference
-        control={
-          <Select
-            value={pointerMode}
-            onValueChange={(mode) => {
-              if (mode === "off" || mode === "click-drag" || mode === "hover-click-drag")
-                setPointerMode(mode);
-            }}
-          >
-            <SelectTrigger size="sm" aria-label={gt`Pointer ripples`}>
-              <SelectValue>{messages(POINTER_OPTIONS[pointerMode])}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup align="end" alignItemWithTrigger={false}>
-              {Object.entries(POINTER_OPTIONS).map(([mode, label]) => (
-                <SelectItem key={mode} value={mode}>
-                  {messages(label)}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        }
-      />
-      <SettingsRow
-        {...searchableSetting("ripple-live-typing")}
-        devicePreference
-        control={
-          <Switch
-            checked={live.typing}
-            onCheckedChange={(typing) => setLive((current) => ({ ...current, typing }))}
-            aria-label={gt`Typing ripples`}
+        {live.automatic ? (
+          <RippleScheduleEditor
+            times={ripple.switchMinutes}
+            onSave={(switchMinutes) => setRipple({ switchMinutes })}
           />
-        }
-      />
-      <SettingsRow
-        {...searchableSetting("ripple-live-bubbles")}
-        devicePreference
-        control={
-          <Switch
-            checked={live.bubbles}
-            onCheckedChange={(bubbles) => setLive((current) => ({ ...current, bubbles }))}
-            aria-label={gt`Reflect off messages and previews`}
-          />
-        }
-      />
-    </SettingsSection>
+        ) : null}
+      </SettingsSection>
+      <SettingsSection title={gt`Interactions`}>
+        <SettingsRow
+          {...searchableSetting("ripple-live-reactive")}
+          devicePreference
+          control={
+            <Select
+              value={pointerMode}
+              onValueChange={(mode) => {
+                if (mode === "off" || mode === "click-drag" || mode === "hover-click-drag")
+                  setPointerMode(mode);
+              }}
+            >
+              <SelectTrigger size="sm" aria-label={gt`Pointer ripples`}>
+                <SelectValue>{messages(POINTER_OPTIONS[pointerMode])}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {Object.entries(POINTER_OPTIONS).map(([mode, label]) => (
+                  <SelectItem key={mode} value={mode}>
+                    {messages(label)}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("ripple-live-typing")}
+          devicePreference
+          control={
+            <Switch
+              checked={live.typing}
+              onCheckedChange={(typing) => setLive((current) => ({ ...current, typing }))}
+              aria-label={gt`Typing ripples`}
+            />
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("ripple-live-bubbles")}
+          devicePreference
+          control={
+            <Switch
+              checked={live.bubbles}
+              onCheckedChange={(bubbles) => setLive((current) => ({ ...current, bubbles }))}
+              aria-label={gt`Reflect off messages and previews`}
+            />
+          }
+        />
+      </SettingsSection>
+    </div>
   );
 }
 
@@ -317,7 +360,7 @@ function RippleScheduleEditor({
               closeEditor();
             }}
           >
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-4">
               {DEFAULT_RIPPLE_SWITCH_MINUTES.map((slot, index) => (
                 <Input
                   key={slot}
@@ -343,15 +386,15 @@ function RippleScheduleEditor({
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
+                size="compact"
                 onClick={() => setDraft(DEFAULT_RIPPLE_SWITCH_MINUTES.map(timeValue))}
               >
                 <T>Reset times</T>
               </Button>
-              <Button type="button" variant="outline" size="sm" onClick={closeEditor}>
+              <Button type="button" variant="outline" size="compact" onClick={closeEditor}>
                 <T>Cancel</T>
               </Button>
-              <Button type="submit" size="sm" disabled={unchanged || schedule === null}>
+              <Button type="submit" size="compact" disabled={unchanged || schedule === null}>
                 <T>Save schedule</T>
               </Button>
             </div>

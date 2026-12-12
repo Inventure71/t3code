@@ -8,7 +8,7 @@ import {
 } from "./hooks/useLocalStorage";
 
 export const GLOSS_STYLE_KEY = "t3code:gloss-style";
-export const glossPresets = [
+const glossPresets = [
   "balanced",
   "minimal",
   "detailed",
@@ -17,22 +17,13 @@ export const glossPresets = [
   "structure",
 ] as const;
 export const glossPickerPresets = glossPresets.filter((preset) => preset !== "structure");
-export const glossInks = [
-  "red",
-  "orange",
-  "yellow",
-  "green",
-  "teal",
-  "blue",
-  "purple",
-  "pink",
-] as const;
+const glossInks = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"] as const;
 export const glossColors = [
   "off",
   ...glossInks,
   ...glossInks.map((ink) => `highlight-${ink}` as const),
 ] as const;
-export const glossColorLabels = [
+const glossColorLabels = [
   "person",
   "date",
   "place",
@@ -47,7 +38,7 @@ export const glossColorLabels = [
   "object",
   "complement",
 ] as const;
-export const glossPointLabels = ["symbol", "key", "supporting", "aside", "cancelled"] as const;
+const glossPointLabels = ["symbol", "key", "supporting", "aside", "cancelled"] as const;
 export const glossLabels = [...glossColorLabels, ...glossPointLabels] as const;
 export const glossFractions = [
   "confidence",

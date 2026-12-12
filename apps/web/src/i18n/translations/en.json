@@ -15752,7 +15752,16 @@
   "e05df18a60c4310e": "Shared policy",
   "1a242d5421628927": "Controls whether background work may run after a subscribed interval fires.",
   "77fdf9a4e5c0285d": "Refresh remote branch status in the background.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "second", "other": "seconds" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "second",
+        "other": "seconds"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Provider health interval",
   "bae66b38e31db722": "Refresh provider availability, versions, and auth state. Model catalog updates follow Provider update checks.",
   "4105164e21ea3baf": "Host power monitor",
@@ -21115,7 +21124,6 @@
     ]
   ],
   "edb38fdc9f7c97fa": "Unsent draft",
-  "90a349d827d1dcf5": "Discard draft",
   "849be05c37ee95a4": "Dropping folders needs the desktop app",
   "02851d34961b46f1": "Browsers do not share folder paths. Use Add project to choose a folder.",
   "559c03ba240f117f": "This computer's server is not connected yet",
@@ -21260,9 +21268,6 @@
   "b0b811c800c8af57": "Unpin thread",
   "4851fe12e61ec84b": "Dismiss Woke notification",
   "4fca00950ff1db87": "Regenerating title",
-  "6bf3499c98fc67f2": "Woke",
-  "467c8192b9726ba6": "Un-settle thread",
-  "9e8470dfcf1004d6": "Settle thread",
   "a50ebf873ed7e8af": [
     [
       "count",
@@ -23272,7 +23277,6 @@
   "d3c772c2b876f96d": "Project stashes",
   "bc6b43102541cf0b": "Group stashes",
   "8d3ea5354aa06b55": "Thread group",
-  "574edc72a3973db4": "Sidebar & Composer",
   "9eccae11c9ff1fc9": "Urgent",
   "6815b0b240767158": "Show Urgent section",
   "14d123a0fc4db33e": "sidebar questions secure input requests",
@@ -23331,5 +23335,8 @@
   "8dcf6f51fc72a27a": "Delegated from",
   "1a7607803e04e69e": "Context transfer",
   "775fa071d218db74": "Parent",
-  "5c1f40cfdb016aa8": "Child"
+  "5c1f40cfdb016aa8": "Child",
+  "f3fe356f675f1996": "Restore the defaults for all three tabs on this Mac? Your stashes and message drafts will stay.",
+  "4b6fe0557dcad2a2": "Interactions",
+  "294bfc30bc0c5819": "Unread side chat reply"
 }

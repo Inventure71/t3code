@@ -17298,7 +17298,12 @@
     [
       "count",
       "plural",
-      { "few": "sekundy", "many": "sekund", "one": "sekunda", "other": "sekundy" }
+      {
+        "few": "sekundy",
+        "many": "sekund",
+        "one": "sekunda",
+        "other": "sekundy"
+      }
     ]
   ],
   "ec045fc4902f8611": "Interwał sprawdzania stanu dostawcy",
@@ -22914,7 +22919,6 @@
     ]
   ],
   "edb38fdc9f7c97fa": "Niewysłany szkic",
-  "90a349d827d1dcf5": "Odrzuć szkic",
   "849be05c37ee95a4": "Przeciąganie folderów wymaga aplikacji desktopowej",
   "02851d34961b46f1": "Przeglądarki nie współdzielą ścieżek folderów. Użyj Dodaj projekt, aby wybrać folder.",
   "559c03ba240f117f": "Serwer tego komputera nie jest jeszcze połączony",
@@ -23110,9 +23114,6 @@
   "b0b811c800c8af57": "Odepnij wątek",
   "4851fe12e61ec84b": "Ukryj powiadomienie o obudzeniu",
   "4fca00950ff1db87": "Ponowne generowanie tytułu",
-  "6bf3499c98fc67f2": "Obudzony",
-  "467c8192b9726ba6": "Cofnij dokończenie wątku",
-  "9e8470dfcf1004d6": "Dokończ wątek",
   "a50ebf873ed7e8af": [
     [
       "count",
@@ -25222,7 +25223,6 @@
   "d3c772c2b876f96d": "Schowek projektu",
   "bc6b43102541cf0b": "Schowek grupy",
   "8d3ea5354aa06b55": "Thread group",
-  "574edc72a3973db4": "Sidebar & Composer",
   "9eccae11c9ff1fc9": "Pilne",
   "6815b0b240767158": "Pokaż sekcję Pilne",
   "14d123a0fc4db33e": "pasek boczny pytania bezpieczne dane prośby",
@@ -25281,5 +25281,8 @@
   "8dcf6f51fc72a27a": "Delegowano z",
   "1a7607803e04e69e": "Przeniesienie kontekstu",
   "775fa071d218db74": "Nadrzędny",
-  "5c1f40cfdb016aa8": "Podrzędny"
+  "5c1f40cfdb016aa8": "Podrzędny",
+  "f3fe356f675f1996": "Przywrócić ustawienia domyślne wszystkich trzech kart na tym Macu? Zapisane prompty i wersje robocze wiadomości zostaną zachowane.",
+  "4b6fe0557dcad2a2": "Interakcje",
+  "294bfc30bc0c5819": "Nieprzeczytana odpowiedź na czacie bocznym"
 }

@@ -110,7 +110,7 @@ export type AgentPillRow =
   | RemoteAgentRow
   | { readonly native: OrchestrationV2Subagent };
 
-export function childHumanRequest(
+function childHumanRequest(
   thread: OrchestrationV2ThreadShell | null | undefined,
 ): LineageHumanRequest | null {
   if (!thread) return null;

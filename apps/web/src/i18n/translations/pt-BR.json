@@ -15983,7 +15983,16 @@
   "e05df18a60c4310e": "Política compartilhada",
   "1a242d5421628927": "Controla se o trabalho em segundo plano pode rodar depois que um intervalo inscrito dispara.",
   "77fdf9a4e5c0285d": "Atualiza o status dos branches remotos em segundo plano.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "segundo", "other": "segundos" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "segundo",
+        "other": "segundos"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervalo de saúde dos provedores",
   "bae66b38e31db722": "Atualiza a disponibilidade, as versões e o estado de autenticação dos provedores. As atualizações do catálogo de modelos seguem as verificações de atualização dos provedores.",
   "4105164e21ea3baf": "Monitor de energia do host",
@@ -21403,7 +21412,6 @@
     ]
   ],
   "edb38fdc9f7c97fa": "Rascunho não enviado",
-  "90a349d827d1dcf5": "Descartar rascunho",
   "849be05c37ee95a4": "Soltar pastas exige o app desktop",
   "02851d34961b46f1": "Os navegadores não compartilham caminhos de pastas. Use Adicionar projeto para escolher uma pasta.",
   "559c03ba240f117f": "O servidor deste computador ainda não está conectado",
@@ -21549,9 +21557,6 @@
   "b0b811c800c8af57": "Desafixar thread",
   "4851fe12e61ec84b": "Dispensar notificação de despertar",
   "4fca00950ff1db87": "Regenerando título",
-  "6bf3499c98fc67f2": "Despertou",
-  "467c8192b9726ba6": "Reabrir thread",
-  "9e8470dfcf1004d6": "Concluir thread",
   "a50ebf873ed7e8af": [
     [
       "count",
@@ -23581,7 +23586,6 @@
   "d3c772c2b876f96d": "Guardados do projeto",
   "bc6b43102541cf0b": "Guardados do grupo",
   "8d3ea5354aa06b55": "Thread group",
-  "574edc72a3973db4": "Sidebar & Composer",
   "9eccae11c9ff1fc9": "Urgente",
   "6815b0b240767158": "Mostrar a seção Urgente",
   "14d123a0fc4db33e": "barra lateral perguntas entrada segura solicitações",
@@ -23640,5 +23644,8 @@
   "8dcf6f51fc72a27a": "Delegado de",
   "1a7607803e04e69e": "Transferência de contexto",
   "775fa071d218db74": "Principal",
-  "5c1f40cfdb016aa8": "Derivada"
+  "5c1f40cfdb016aa8": "Derivada",
+  "f3fe356f675f1996": "Restaurar os padrões das três abas neste Mac? Seus prompts salvos e rascunhos de mensagens serão mantidos.",
+  "4b6fe0557dcad2a2": "Interações",
+  "294bfc30bc0c5819": "Resposta não lida no chat lateral"
 }

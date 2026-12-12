@@ -15943,7 +15943,16 @@
   "e05df18a60c4310e": "Política compartida",
   "1a242d5421628927": "Controla si el trabajo en segundo plano puede ejecutarse cuando vence un intervalo suscrito.",
   "77fdf9a4e5c0285d": "Actualiza en segundo plano el estado de las ramas remotas.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "segundo", "other": "segundos" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "segundo",
+        "other": "segundos"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervalo de estado de los proveedores",
   "bae66b38e31db722": "Actualiza la disponibilidad, las versiones y el estado de autenticación de los proveedores. Las actualizaciones del catálogo de modelos siguen a las comprobaciones de actualización de proveedores.",
   "4105164e21ea3baf": "Monitor de energía del host",
@@ -21374,7 +21383,6 @@
     ]
   ],
   "edb38fdc9f7c97fa": "Borrador sin enviar",
-  "90a349d827d1dcf5": "Descartar borrador",
   "849be05c37ee95a4": "Para soltar carpetas se necesita la app de escritorio",
   "02851d34961b46f1": "Los navegadores no comparten las rutas de las carpetas. Usa Añadir proyecto para elegir una carpeta.",
   "559c03ba240f117f": "El servidor de este equipo aún no está conectado",
@@ -21520,9 +21528,6 @@
   "b0b811c800c8af57": "Desfijar hilo",
   "4851fe12e61ec84b": "Descartar notificación de reactivación",
   "4fca00950ff1db87": "Regenerando título",
-  "6bf3499c98fc67f2": "Reactivado",
-  "467c8192b9726ba6": "Quitar hilo de resueltos",
-  "9e8470dfcf1004d6": "Resolver hilo",
   "a50ebf873ed7e8af": [
     [
       "count",
@@ -23572,7 +23577,6 @@
   "d3c772c2b876f96d": "Guardados del proyecto",
   "bc6b43102541cf0b": "Guardados del grupo",
   "8d3ea5354aa06b55": "Thread group",
-  "574edc72a3973db4": "Sidebar & Composer",
   "9eccae11c9ff1fc9": "Urgente",
   "6815b0b240767158": "Mostrar la sección Urgente",
   "14d123a0fc4db33e": "barra lateral preguntas entrada segura solicitudes",
@@ -23631,5 +23635,8 @@
   "8dcf6f51fc72a27a": "Delegado desde",
   "1a7607803e04e69e": "Transferencia de contexto",
   "775fa071d218db74": "Principal",
-  "5c1f40cfdb016aa8": "Derivado"
+  "5c1f40cfdb016aa8": "Derivado",
+  "f3fe356f675f1996": "¿Restaurar los ajustes predeterminados de las tres pestañas en este Mac? Se conservarán los prompts guardados y los borradores de mensajes.",
+  "4b6fe0557dcad2a2": "Interacciones",
+  "294bfc30bc0c5819": "Respuesta sin leer en el chat lateral"
 }

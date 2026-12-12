@@ -25,7 +25,7 @@ const Preferences = Schema.Struct({
 
 type PreferenceOverrides = typeof Preferences.Type;
 
-export const DEFAULT_CUSTOM_FRONTEND_PREFERENCES = {
+const DEFAULT_CUSTOM_FRONTEND_PREFERENCES = {
   showUrgentThreads: true,
   workingInsideGroups: true,
   keepWorkingGroupPlace: true,

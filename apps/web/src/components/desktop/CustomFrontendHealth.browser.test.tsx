@@ -2,14 +2,9 @@ import type { DesktopUpdateState } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render, stubGlobal } from "../../../test/render";
+import { APP_VERSION } from "../../branding";
 import { toastManager } from "../ui/toast";
 import { CustomFrontendHealthStatus, CustomFrontendHealthToast } from "./CustomFrontendHealth";
-
-const frontendVersion = vi.hoisted(() => "0.1.16-nightly.20261210.6030");
-vi.mock(import("../../branding"), async (original) => ({
-  ...(await original()),
-  APP_VERSION: frontendVersion,
-}));
 
 it("reports exact desktop version skew and only announces a version pair once", async () => {
   const toast = vi.spyOn(toastManager, "add");
@@ -53,10 +48,17 @@ it("reports exact desktop version skew and only announces a version pair once", 
     await expect.element(screen.getByText("Version unavailable")).toBeVisible();
     expect(toast).not.toHaveBeenCalled();
 
-    const updatedState = { ...initialState, currentVersion: "0.1.16-nightly.20261210.6031" };
+    const desktopVersion = APP_VERSION.includes("-nightly.")
+      ? `${APP_VERSION}.1`
+      : `${APP_VERSION}-nightly.20261210.6031`;
+    const updatedState = { ...initialState, currentVersion: desktopVersion };
     await emit(updatedState);
     await expect.element(screen.getByText("Version mismatch", { exact: true })).toBeVisible();
-    await expect.element(screen.getByText(/Frontend .*6030 · Desktop .*6031/)).toBeVisible();
+    await expect
+      .element(
+        screen.getByText(`Frontend ${APP_VERSION} · Desktop ${desktopVersion}`, { exact: true }),
+      )
+      .toBeVisible();
     expect(toast).toHaveBeenLastCalledWith(expect.objectContaining({ type: "warning" }));
 
     await emit({ ...updatedState, availableVersion: "0.1.16-nightly.20261210.6032" });
@@ -64,7 +66,7 @@ it("reports exact desktop version skew and only announces a version pair once", 
     await screen.rerender(ui);
     expect(toast).toHaveBeenCalledOnce();
 
-    await emit({ ...initialState, currentVersion: frontendVersion });
+    await emit({ ...initialState, currentVersion: APP_VERSION });
     await expect.element(screen.getByText("Matches Nightly", { exact: true })).toBeVisible();
     expect(toast).toHaveBeenCalledTimes(2);
     expect(toast).toHaveBeenLastCalledWith(expect.objectContaining({ type: "success" }));

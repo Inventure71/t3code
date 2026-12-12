@@ -59,7 +59,7 @@ async function glossRequest(path: "/v1/status" | "/v1/format", body?: unknown) {
 type GlossStatus = "ready" | "loading" | "unavailable";
 export type GlossPalettes = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
-export async function getGlossDetails(): Promise<{ state: GlossStatus; palettes: GlossPalettes }> {
+async function readGlossDetails(): Promise<{ state: GlossStatus; palettes: GlossPalettes }> {
   try {
     const response = await glossRequest("/v1/status");
     if (response?.ok) {
@@ -89,8 +89,14 @@ export async function getGlossDetails(): Promise<{ state: GlossStatus; palettes:
   return { state: "unavailable", palettes: {} };
 }
 
+export function getGlossDetails() {
+  // Only the settings panel needs to pick up a newly staged capability between requests.
+  capability = loadCapability();
+  return readGlossDetails();
+}
+
 export async function getGlossStatus(): Promise<GlossStatus> {
-  return (await getGlossDetails()).state;
+  return (await readGlossDetails()).state;
 }
 
 function isGlossSpan(value: unknown, length: number): value is GlossSpan {

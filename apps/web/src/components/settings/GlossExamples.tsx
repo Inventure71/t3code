@@ -9,7 +9,7 @@ import type { GlossStyle } from "../../glossPreferences";
 import { previewGlossStyle } from "../../markdown/formatterPresentation";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { SettingsRow } from "./settingsLayout";
+import { Columns2Icon, EyeIcon, TextQuoteIcon } from "lucide-react";
 
 export type GlossSelection = {
   appearance: ReturnType<typeof useFormatterSettings>[0];
@@ -94,7 +94,7 @@ function GlossExampleNote({
       {title ? <h4 className="mb-1.5 text-xs font-medium text-muted-foreground">{title}</h4> : null}
       <div
         aria-busy={enabled && !current}
-        className="chat-markdown flex-1 whitespace-pre-wrap rounded-lg border border-border/70 bg-background/70 p-3 text-sm leading-relaxed"
+        className="chat-markdown flex-1 rounded-lg border border-border/60 bg-background/80 px-4 py-3.5 text-base leading-7 text-pretty whitespace-pre-wrap"
       >
         {current?.tree ? toJsxRuntime(current.tree, { Fragment, jsx, jsxs }) : sample}
       </div>
@@ -126,33 +126,34 @@ export function GlossExamples({
   const sample = m(examples[example].text);
 
   return (
-    <SettingsRow
-      title={gt`Example note`}
-      control={
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="w-40 max-w-full">
-            <Select
-              value={example}
-              onValueChange={(value) => {
-                if (value === "short" || value === "medium" || value === "long") setExample(value);
-              }}
-            >
-              <SelectTrigger size="sm" aria-label={gt`Example length`}>
-                <SelectValue>{m(examples[example].title)}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup align="end" alignItemWithTrigger={false}>
-                {(["short", "medium", "long"] as const).map((value) => (
-                  <SelectItem key={value} value={value}>
-                    {m(examples[value].title)}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          </div>
+    <div className="mx-4 rounded-xl border border-border/60 bg-muted/35 p-3">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1">
+          <TextQuoteIcon aria-hidden="true" className="me-1 size-4 text-muted-foreground" />
+          <h3 className="text-sm font-medium">{gt`Example note`}</h3>
+          <Select
+            value={example}
+            onValueChange={(value) => {
+              if (value === "short" || value === "medium" || value === "long") setExample(value);
+            }}
+          >
+            <SelectTrigger variant="ghost" size="compact" aria-label={gt`Example length`}>
+              <SelectValue>{m(examples[example].title)}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {(["short", "medium", "long"] as const).map((value) => (
+                <SelectItem key={value} value={value}>
+                  {m(examples[value].title)}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
           <Button
             type="button"
-            size="sm"
-            variant="outline"
+            size="compact"
+            variant={comparing ? "outline" : "ghost"}
             aria-pressed={comparing}
             onClick={() => {
               if (!comparing) onCompare();
@@ -160,22 +161,24 @@ export function GlossExamples({
               setRevision((value) => (value ?? 0) + 1);
             }}
           >
+            <Columns2Icon aria-hidden="true" />
             <T>Compare</T>
           </Button>
           {!comparing ? (
             <Button
               type="button"
-              size="sm"
-              variant="outline"
+              size="compact"
+              variant="default"
+              disabled={draft.appearance === "off"}
               onClick={() => setRevision((value) => (value ?? 0) + 1)}
             >
+              <EyeIcon aria-hidden="true" />
               <T>Preview style</T>
             </Button>
           ) : null}
         </div>
-      }
-    >
-      <div className={comparing ? "my-3 grid gap-3 @min-[34rem]/settings-row:grid-cols-2" : "my-3"}>
+      </div>
+      <div className={comparing ? "grid gap-3 @xl:grid-cols-2" : undefined}>
         <GlossExampleNote
           sample={sample}
           selection={comparing ? saved : draft}
@@ -193,6 +196,6 @@ export function GlossExamples({
           />
         ) : null}
       </div>
-    </SettingsRow>
+    </div>
   );
 }

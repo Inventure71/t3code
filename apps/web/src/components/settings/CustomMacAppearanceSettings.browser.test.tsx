@@ -162,6 +162,10 @@ it("edits Gloss in place and shows color groups", async () => {
   await screen.getByRole("spinbutton", { name: "Minimum confidence", exact: true }).fill("75");
   const saved = () => JSON.parse(window.localStorage.getItem("t3code:gloss-style") ?? "null");
   expect(saved()).toBeNull();
+  await screen.getByRole("tab", { name: "Ripple", exact: true }).click();
+  await screen.getByRole("tab", { name: "Gloss", exact: true }).click();
+  await expect.element(date).toHaveTextContent("Highlight in Pink");
+  expect(saved()).toBeNull();
 
   const save = screen.getByRole("button", { name: "Save style", exact: true });
   await save.click();
@@ -353,6 +357,11 @@ it("resets custom preferences without clearing the stash or changing notificatio
     [Symbol.dispose]: () => localStorage.removeItem(groupPreferencesKey),
   };
   await screen.getByRole("button", { name: "Reset custom preferences" }).click();
+  const confirm = page.getByRole("alertdialog");
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  expect(readCustomFrontendPreferences().stashScope).toBe("group");
+  await screen.getByRole("button", { name: "Reset custom preferences" }).click();
+  await confirm.getByRole("button", { name: "Reset", exact: true }).click();
   expect(JSON.parse(localStorage.getItem(groupPreferencesKey) ?? "{}")).toEqual({
     team: { lastVisited: "device:thread" },
   });

@@ -1,3 +1,4 @@
+import { ChevronDownIcon, SlidersHorizontalIcon } from "lucide-react";
 import { useCustomFrontendPreferences } from "../../customFrontendPreferences";
 import { Switch } from "../ui/switch";
 import { useEffect, useRef, useState } from "react";
@@ -32,7 +33,12 @@ import {
   SelectValue,
 } from "../ui/select";
 import { GlossExamples, type GlossSelection } from "./GlossExamples";
-import { SettingsRow, SettingsSection } from "./settingsLayout";
+import {
+  SettingsRow,
+  SettingsSearchTarget,
+  SettingsSection,
+  useSettingsSearchTargetId,
+} from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
 const presetLabels = {
@@ -241,6 +247,13 @@ function GlossStyleControls({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const target = useSettingsSearchTargetId();
+  const [advanced, setAdvanced] = useState(target === "gloss-advanced");
+  const [previousTarget, setPreviousTarget] = useState(target);
+  if (target !== previousTarget) {
+    setPreviousTarget(target);
+    if (target === "gloss-advanced") setAdvanced(true);
+  }
   const appPreset = getAppGlossPreset(draft.base);
   const presetSettings = appPreset?.settings;
   const palette = palettes[appPreset?.base ?? draft.base];
@@ -284,171 +297,182 @@ function GlossStyleControls({
   }
 
   return (
-    <div className="border-t border-border/70">
-      {colorGroups.map((group) => (
-        <div key={group.title} className="mt-4">
-          <h3 className="px-3 py-2 text-xs font-medium text-muted-foreground">{m(group.title)}</h3>
-          {group.labels.map((label) => {
-            const symbol = label === "symbol";
-            const base =
-              (symbol ? presetSettings?.symbols : presetSettings?.colors?.[label]) ??
-              palette?.[label];
-            const current = symbol ? draft.settings.symbols : draft.settings.colors?.[label];
-            const distinct = {
-              value: "distinct" as const,
-              label: m(choiceLabels.distinct),
-              group: "defaults" as const,
-            };
-            const baseOption = [...colors, distinct].find((item) => item.value === base);
-            const inheritedColor = baseOption
-              ? {
-                  value: "" as const,
-                  label: gt`${{ color: baseOption.label }} (preset)`,
-                  color: baseOption.value,
+    <div className="border-t border-border/60">
+      <SettingsSearchTarget id="gloss-colors" className="space-y-5 p-4">
+        {colorGroups.map((group) => (
+          <fieldset key={group.title} className="min-w-0">
+            <legend className="mb-2.5 text-sm font-medium">{m(group.title)}</legend>
+            <div className="grid gap-x-4 gap-y-3 @md:grid-cols-2 @2xl:grid-cols-3">
+              {group.labels.map((label) => {
+                const symbol = label === "symbol";
+                const base =
+                  (symbol ? presetSettings?.symbols : presetSettings?.colors?.[label]) ??
+                  palette?.[label];
+                const current = symbol ? draft.settings.symbols : draft.settings.colors?.[label];
+                const distinct = {
+                  value: "distinct" as const,
+                  label: m(choiceLabels.distinct),
                   group: "defaults" as const,
-                }
-              : { ...inherited, group: "defaults" as const };
-            return (
-              <SettingsRow
-                key={label}
-                title={m(labels[label])}
-                control={
-                  symbol ? (
-                    <GlossSelect
-                      label={m(labels[label])}
-                      value={current ?? ""}
-                      groups={colorGroupsForMenu}
-                      options={[inheritedColor, distinct, ...colors]}
-                      onChange={(value) => changeSetting("symbols", value || undefined)}
-                    />
-                  ) : (
-                    <GlossSelect
-                      label={m(labels[label])}
-                      value={draft.settings.colors?.[label] ?? ""}
-                      groups={colorGroupsForMenu}
-                      options={[inheritedColor, ...colors]}
-                      onChange={(value) => {
-                        const next = { ...draft.settings.colors };
-                        if (value === "") delete next[label];
-                        else next[label] = value;
-                        changeSetting("colors", Object.keys(next).length > 0 ? next : undefined);
-                      }}
-                    />
-                  )
-                }
-              />
-            );
-          })}
-        </div>
-      ))}
-      <details className="mt-4 border-t border-border/60 py-2">
-        <summary className="cursor-pointer rounded-md px-3 py-2 text-sm font-medium hover:bg-accent/50">
-          <T>Advanced</T>
-        </summary>
-        <p className="px-3 py-2 text-xs text-muted-foreground">
-          <T>Enter a percentage from 0 to 100. Leave a field empty to use the preset.</T>
-        </p>
-        {glossFractions.map((key) => (
-          <SettingsRow
-            key={key}
-            title={m(advancedLabels[key])}
-            devicePreference
-            control={
-              <FractionInput
-                key={formKey}
-                label={m(advancedLabels[key])}
-                value={draft.settings[key]}
-                presetValue={presetSettings?.[key]}
-                onChange={(value) => changeSetting(key, value)}
-              />
-            }
-          />
+                };
+                const baseOption = [...colors, distinct].find((item) => item.value === base);
+                const inheritedColor = baseOption
+                  ? {
+                      value: "" as const,
+                      label: gt`${{ color: baseOption.label }} (preset)`,
+                      color: baseOption.value,
+                      group: "defaults" as const,
+                    }
+                  : { ...inherited, group: "defaults" as const };
+                return (
+                  <div key={label} className="flex min-w-0 flex-col justify-end gap-1">
+                    <span className="text-xs text-muted-foreground">{m(labels[label])}</span>
+                    {symbol ? (
+                      <GlossSelect
+                        label={m(labels[label])}
+                        value={current ?? ""}
+                        groups={colorGroupsForMenu}
+                        options={[inheritedColor, distinct, ...colors]}
+                        onChange={(value) => changeSetting("symbols", value || undefined)}
+                      />
+                    ) : (
+                      <GlossSelect
+                        label={m(labels[label])}
+                        value={draft.settings.colors?.[label] ?? ""}
+                        groups={colorGroupsForMenu}
+                        options={[inheritedColor, ...colors]}
+                        onChange={(value) => {
+                          const next = { ...draft.settings.colors };
+                          if (value === "") delete next[label];
+                          else next[label] = value;
+                          changeSetting("colors", Object.keys(next).length > 0 ? next : undefined);
+                        }}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </fieldset>
         ))}
-        {glossToggles.map((key) => (
-          <SettingsRow
-            key={key}
-            title={m(advancedLabels[key])}
-            devicePreference
-            control={
-              <GlossSelect
-                label={m(advancedLabels[key])}
-                value={draft.settings[key] === undefined ? "" : draft.settings[key] ? "on" : "off"}
-                options={[
-                  inheritedOption(
-                    presetSettings?.[key] === undefined
-                      ? undefined
-                      : presetSettings[key]
-                        ? gt`On`
-                        : gt`Off`,
-                  ),
-                  { value: "on", label: gt`On` },
-                  { value: "off", label: gt`Off` },
-                ]}
-                onChange={(value) => changeSetting(key, value === "" ? undefined : value === "on")}
-              />
-            }
-          />
-        ))}
-        {(["supporting", "aside", "cancelled"] as const).map((key) => (
-          <SettingsRow
-            key={key}
-            title={m(labels[key])}
-            devicePreference
-            control={
-              <GlossSelect
-                label={m(labels[key])}
-                value={draft.settings[key] ?? ""}
-                options={[
-                  inheritedOption(
-                    presetSettings?.[key] === undefined
-                      ? undefined
-                      : m(choiceLabels[presetSettings[key]]),
-                  ),
-                  ...glossStyleChoices[key].map((value) => ({
-                    value,
-                    label: m(choiceLabels[value]),
-                  })),
-                ]}
-                onChange={(value) => changeSetting(key, value || undefined)}
-              />
-            }
-          />
-        ))}
-        <details className="py-2">
+      </SettingsSearchTarget>
+      <SettingsSearchTarget id="gloss-advanced">
+        <details
+          open={advanced}
+          onToggle={(event) => setAdvanced(event.currentTarget.open)}
+          className="border-t border-border/60 py-2"
+        >
           <summary className="cursor-pointer rounded-md px-3 py-2 text-sm font-medium hover:bg-accent/50">
-            <T>Confidence by label</T>
+            <T>Advanced</T>
           </summary>
-          {glossLabels.map((label) => (
+          <p className="px-3 py-2 text-xs text-muted-foreground">
+            <T>Enter a percentage from 0 to 100. Leave a field empty to use the preset.</T>
+          </p>
+          {glossFractions.map((key) => (
             <SettingsRow
-              key={label}
-              title={m(labels[label])}
+              key={key}
+              title={m(advancedLabels[key])}
               devicePreference
               control={
                 <FractionInput
                   key={formKey}
-                  label={m(labels[label])}
-                  value={draft.settings.labelConfidence?.[label]}
-                  presetValue={presetSettings?.labelConfidence?.[label]}
-                  onChange={(value) => {
-                    const next = { ...draft.settings.labelConfidence };
-                    if (value === undefined) delete next[label];
-                    else next[label] = value;
-                    changeSetting(
-                      "labelConfidence",
-                      Object.keys(next).length > 0 ? next : undefined,
-                    );
-                  }}
+                  label={m(advancedLabels[key])}
+                  value={draft.settings[key]}
+                  presetValue={presetSettings?.[key]}
+                  onChange={(value) => changeSetting(key, value)}
                 />
               }
             />
           ))}
+          {glossToggles.map((key) => (
+            <SettingsRow
+              key={key}
+              title={m(advancedLabels[key])}
+              devicePreference
+              control={
+                <GlossSelect
+                  label={m(advancedLabels[key])}
+                  value={
+                    draft.settings[key] === undefined ? "" : draft.settings[key] ? "on" : "off"
+                  }
+                  options={[
+                    inheritedOption(
+                      presetSettings?.[key] === undefined
+                        ? undefined
+                        : presetSettings[key]
+                          ? gt`On`
+                          : gt`Off`,
+                    ),
+                    { value: "on", label: gt`On` },
+                    { value: "off", label: gt`Off` },
+                  ]}
+                  onChange={(value) =>
+                    changeSetting(key, value === "" ? undefined : value === "on")
+                  }
+                />
+              }
+            />
+          ))}
+          {(["supporting", "aside", "cancelled"] as const).map((key) => (
+            <SettingsRow
+              key={key}
+              title={m(labels[key])}
+              devicePreference
+              control={
+                <GlossSelect
+                  label={m(labels[key])}
+                  value={draft.settings[key] ?? ""}
+                  options={[
+                    inheritedOption(
+                      presetSettings?.[key] === undefined
+                        ? undefined
+                        : m(choiceLabels[presetSettings[key]]),
+                    ),
+                    ...glossStyleChoices[key].map((value) => ({
+                      value,
+                      label: m(choiceLabels[value]),
+                    })),
+                  ]}
+                  onChange={(value) => changeSetting(key, value || undefined)}
+                />
+              }
+            />
+          ))}
+          <details className="py-2">
+            <summary className="cursor-pointer rounded-md px-3 py-2 text-sm font-medium hover:bg-accent/50">
+              <T>Confidence by label</T>
+            </summary>
+            {glossLabels.map((label) => (
+              <SettingsRow
+                key={label}
+                title={m(labels[label])}
+                devicePreference
+                control={
+                  <FractionInput
+                    key={formKey}
+                    label={m(labels[label])}
+                    value={draft.settings.labelConfidence?.[label]}
+                    presetValue={presetSettings?.labelConfidence?.[label]}
+                    onChange={(value) => {
+                      const next = { ...draft.settings.labelConfidence };
+                      if (value === undefined) delete next[label];
+                      else next[label] = value;
+                      changeSetting(
+                        "labelConfidence",
+                        Object.keys(next).length > 0 ? next : undefined,
+                      );
+                    }}
+                  />
+                }
+              />
+            ))}
+          </details>
         </details>
-      </details>
+      </SettingsSearchTarget>
     </div>
   );
 }
 
-export function GlossSettings() {
+export function GlossSettings({ active }: { active: boolean }) {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const m = useMessages();
@@ -457,7 +481,11 @@ export function GlossSettings() {
   const [preferences, updatePreferences] = useCustomFrontendPreferences();
   const [details, setDetails] = useState<Awaited<ReturnType<typeof getGlossDetails>> | null>(null);
   const customizeTrigger = useRef<HTMLButtonElement>(null);
+  const target = useSettingsSearchTargetId();
   const [customizing, setCustomizing] = useState(false);
+  if (!customizing && (target === "gloss-colors" || target === "gloss-advanced")) {
+    setCustomizing(true);
+  }
   const [reset, setReset] = useState(0);
   const [edits, setEdits] = useState<{ baseline: string; selection: GlossSelection } | null>(null);
   const status = details?.state;
@@ -473,16 +501,24 @@ export function GlossSettings() {
       selection: update(current?.baseline === baseline ? current.selection : saved),
     }));
   }
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reads service health when the settings panel opens.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Refresh service health when the Gloss tab opens or the desktop window regains focus.
   useEffect(() => {
-    let active = true;
-    void getGlossDetails().then((next) => {
-      if (active) setDetails(next);
-    });
+    if (!active) return;
+    let latest: ReturnType<typeof getGlossDetails> | undefined;
+    function refresh() {
+      const request = getGlossDetails();
+      latest = request;
+      void request.then((next) => {
+        if (request === latest) setDetails(next);
+      });
+    }
+    refresh();
+    window.addEventListener("focus", refresh);
     return () => {
-      active = false;
+      latest = undefined;
+      window.removeEventListener("focus", refresh);
     };
-  }, []);
+  }, [active]);
   return (
     <SettingsSection id="gloss" title={gt`Gloss`} hideTitle>
       <form
@@ -494,21 +530,34 @@ export function GlossSettings() {
           if (!customizing) customizeTrigger.current?.focus();
         }}
       >
-        <SettingsRow
-          {...searchableSetting("custom-formatter")}
-          title={gt`Message formatting`}
-          description={gt`Gloss formats sent prompts and completed replies on this Mac and saves its requests in its local history.`}
-          devicePreference
-          status={
-            status === "ready"
-              ? gt`Connected`
-              : status === "loading"
-                ? gt`Starting Gloss…`
-                : status === "unavailable"
-                  ? gt`Gloss is unavailable`
-                  : undefined
-          }
-          control={
+        <div className="grid gap-4 p-4 @md:grid-cols-2">
+          <SettingsSearchTarget
+            id="custom-formatter"
+            className="flex min-w-0 flex-col justify-end gap-2"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <h3 className="text-sm font-medium">{gt`Message formatting`}</h3>
+              {status ? (
+                <span
+                  role="status"
+                  className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={
+                      status === "ready"
+                        ? "size-1.5 rounded-full bg-success"
+                        : "size-1.5 rounded-full bg-warning"
+                    }
+                  />
+                  {status === "ready"
+                    ? gt`Connected`
+                    : status === "loading"
+                      ? gt`Starting Gloss…`
+                      : gt`Gloss is unavailable`}
+                </span>
+              ) : null}
+            </div>
             <GlossSelect
               label={gt`Message formatting`}
               value={draft.appearance}
@@ -519,50 +568,53 @@ export function GlossSettings() {
               ]}
               onChange={(next) => updateDraft((current) => ({ ...current, appearance: next }))}
             />
-          }
-        />
-        <Collapsible open={customizing} onOpenChange={setCustomizing}>
-          <SettingsRow
+          </SettingsSearchTarget>
+          <SettingsSearchTarget
             {...searchableSetting("gloss-style")}
-            devicePreference
-            control={
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="w-40 max-w-full">
-                  <GlossSelect
-                    label={gt`Gloss style`}
-                    value={preset}
-                    groups={[
-                      { key: "t3", label: gt`T3 presets` },
-                      { key: "gloss", label: gt`Gloss presets` },
-                    ]}
-                    options={[
-                      ...glossAppPresetNames.map((value) => ({ value, label: value, group: "t3" })),
-                      ...glossPickerPresets.map((value) => ({
-                        value,
-                        label: m(presetLabels[value]),
-                        group: "gloss",
-                      })),
-                    ]}
-                    onChange={(base) =>
-                      updateDraft((current) => ({
-                        ...current,
-                        style: current.style.base === base ? current.style : { base, settings: {} },
-                      }))
-                    }
-                  />
-                </div>
-                <CollapsibleTrigger
-                  ref={customizeTrigger}
-                  render={
-                    <Button type="button" variant="outline" size="sm">
-                      <T>Customize style</T>
-                    </Button>
-                  }
-                />
-              </div>
-            }
-          />
-          <GlossExamples saved={saved} draft={draft} onCompare={() => setCustomizing(true)} />
+            className="flex min-w-0 flex-col justify-end gap-2"
+          >
+            <h3 className="text-sm font-medium">{gt`Gloss style`}</h3>
+            <GlossSelect
+              label={gt`Gloss style`}
+              value={preset}
+              groups={[
+                { key: "t3", label: gt`T3 presets` },
+                { key: "gloss", label: gt`Gloss presets` },
+              ]}
+              options={[
+                ...glossAppPresetNames.map((value) => ({ value, label: value, group: "t3" })),
+                ...glossPickerPresets.map((value) => ({
+                  value,
+                  label: m(presetLabels[value]),
+                  group: "gloss",
+                })),
+              ]}
+              onChange={(base) =>
+                updateDraft((current) => ({
+                  ...current,
+                  style: current.style.base === base ? current.style : { base, settings: {} },
+                }))
+              }
+            />
+          </SettingsSearchTarget>
+          <p className="col-span-full text-xs leading-relaxed text-muted-foreground">
+            {gt`Gloss formats sent prompts and completed replies on this Mac and saves its requests in its local history.`}
+          </p>
+        </div>
+        <GlossExamples saved={saved} draft={draft} onCompare={() => setCustomizing(true)} />
+        <Collapsible open={customizing} onOpenChange={setCustomizing}>
+          <CollapsibleTrigger
+            ref={customizeTrigger}
+            type="button"
+            className="group flex w-full items-center gap-2 rounded-lg px-4 py-3.5 text-sm font-medium outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          >
+            <SlidersHorizontalIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+            <T>Customize style</T>
+            <ChevronDownIcon
+              aria-hidden="true"
+              className="ms-auto size-4 text-muted-foreground group-aria-expanded:rotate-180"
+            />
+          </CollapsibleTrigger>
           <CollapsiblePanel animate={false}>
             {customizing ? (
               <GlossStyleControls
@@ -580,7 +632,7 @@ export function GlossSettings() {
           </CollapsiblePanel>
         </Collapsible>
         {customizing || changed ? (
-          <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-2 rounded-b-xl border-t border-border/70 bg-card px-4 py-3">
+          <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-2 border-t border-border/70 bg-card px-4 py-3">
             {customizing ? (
               <Button
                 type="button"

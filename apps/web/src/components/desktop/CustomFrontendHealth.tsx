@@ -59,11 +59,11 @@ export function CustomFrontendHealthStatus() {
   const gt = useGT();
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-border px-3 py-2">
-      <div className="min-w-0">
-        <p className="text-sm font-medium">{gt`Custom frontend`}</p>
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+        <span>{gt`Custom frontend`}</span>
         {status ? (
-          <p className="text-xs wrap-anywhere text-muted-foreground">
+          <p className="wrap-anywhere tabular-nums">
             {status.matches
               ? status.desktopVersion
               : gt`Frontend ${{ frontend: APP_VERSION }} · Desktop ${{ desktop: status.desktopVersion }}`}
