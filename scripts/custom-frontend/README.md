@@ -1,6 +1,6 @@
 # T3 Code Custom Frontend
 
-This branch starts at stock Nightly `v0.1.16-nightly.20261210.6030`.
+The refresh script records the stock Nightly this branch is based on.
 The installed app provides the backend, desktop permissions, connections and
 T3 Connect sign-in. See [Custom frontends on desktop](../../docs/user/custom-frontends.md).
 
