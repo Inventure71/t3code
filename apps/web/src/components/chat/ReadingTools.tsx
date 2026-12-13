@@ -49,26 +49,35 @@ export function SaveMessage({ message }: { message: ChatMessage }) {
   const gt = useGT();
   if (!store || message.streaming || message.role === "system") return null;
   const active = store.has({ id: message.id, excerpt: "" });
+  const prompt = message.role === "user";
   return (
     <span
-      className="pointer-events-none absolute inset-y-0 end-0 z-10 opacity-0 group-hover/reading:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"
-      style={active ? { opacity: 1 } : undefined}
+      data-message-bookmark=""
+      className={`pointer-events-none absolute inset-y-0 right-0 z-10 pr-1 pb-1 ${prompt ? "pt-0.5" : "pt-1"}`}
     >
-      <span className="pointer-events-auto sticky top-10 block">
-        <Button
-          variant="ghost-muted"
-          size="icon-sm"
-          aria-label={active ? gt`Remove bookmark` : gt`Bookmark message`}
-          aria-pressed={active}
-          onClick={() =>
-            store.toggle({
-              id: message.id,
-              excerpt: markdownPlainText(message.text.slice(0, 320)).slice(0, 140) || gt`Message`,
-            })
-          }
-        >
-          <BookmarkIcon fill={active ? "currentColor" : "none"} />
-        </Button>
+      <span className="sticky top-6 block">
+        <span className="peer flex opacity-0 group-hover/reading:pointer-events-auto group-hover/reading:opacity-100 has-[:focus-visible]:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100">
+          <Button
+            variant="glass"
+            size={prompt ? "icon-tiny" : "icon-xs-pill"}
+            aria-label={active ? gt`Remove bookmark` : gt`Bookmark message`}
+            aria-pressed={active}
+            onClick={() =>
+              store.toggle({
+                id: message.id,
+                excerpt: markdownPlainText(message.text.slice(0, 320)).slice(0, 140) || gt`Message`,
+              })
+            }
+          >
+            <BookmarkIcon fill={active ? "currentColor" : "none"} />
+          </Button>
+        </span>
+        {active && (
+          <BookmarkIcon
+            aria-hidden="true"
+            className="absolute top-0.5 right-1 size-2.5 fill-current text-primary group-hover/reading:hidden peer-has-[:focus-visible]:hidden pointer-coarse:hidden"
+          />
+        )}
       </span>
     </span>
   );

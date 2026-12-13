@@ -64,6 +64,21 @@ html[data-custom-workspace][data-gloss-original] .chat-markdown [data-gloss-labe
 }
 
 html[data-custom-workspace] {
+  /* The bubble can be narrower than its row and start below attachments or a model switch. */
+  & [data-timeline-row-kind="message"] {
+    anchor-scope: --reading-bubble;
+  }
+  & [data-message-role="assistant"] [data-thread-find-text],
+  & [data-message-role="user"] [data-user-message-bubble] {
+    anchor-name: --reading-bubble;
+  }
+  & [data-message-bookmark] {
+    position-anchor: --reading-bubble;
+    top: anchor(top, 0px);
+    right: anchor(right, 0px);
+    bottom: anchor(bottom, 0px);
+  }
+
   & [data-slot="composer-shell"] {
     --chat-composer-glass-surface: color-mix(
       in srgb,

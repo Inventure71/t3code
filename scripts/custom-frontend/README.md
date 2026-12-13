@@ -117,8 +117,11 @@ Hover over a timeline mark or focus the timeline and use the arrow keys to see
 the turn summary. Red means the run failed. Amber **Recovered** means the
 provider confirmed a retry or the same command or tool succeeded with
 matching inputs. A gray ring means at least one failed step has no confirmed
-recovery in the loaded history. Use the bookmark icon
-beside a message or select a passage in a reply and choose **Bookmark**.
+recovery in the loaded history.
+
+Hover over a message and click the bookmark in its upper-right corner.
+Saved messages keep a small filled bookmark when you move away.
+To save a passage, select it in a reply and choose **Bookmark**.
 The bookmark count in the title bar opens the list for that thread.
 Bookmarks are local to this frontend on this device.
 
