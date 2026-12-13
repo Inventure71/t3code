@@ -182,8 +182,13 @@ it("keeps the focused project in the sidebar while answering another project's r
   const other = page.getByRole("button", { name: new RegExp("^" + approval.title + ",") });
   const own = page.getByText(sibling.title, { exact: true });
   await expect.element(other).toBeVisible();
-  await page.getByRole("button", { name: "Focus mode", exact: true }).click();
+  const focus = page.getByRole("button", { name: "Focus mode", exact: true });
+  const exit = page.getByRole("button", { name: "Exit Focus mode" });
+  await expect.element(focus).toHaveAttribute("aria-pressed", "false");
+  await focus.click();
   try {
+    await expect.element(exit).toHaveAttribute("aria-pressed", "true");
+    await expect.element(exit).toHaveAttribute("data-pressed");
     await expect.element(own).toBeVisible();
     await expect.element(other).not.toBeInTheDocument();
     await expect.element(page.getByText("Working", { exact: true })).not.toBeInTheDocument();
@@ -195,7 +200,8 @@ it("keeps the focused project in the sidebar while answering another project's r
     await expect.element(own).toBeVisible();
     await expect.element(other).not.toBeInTheDocument();
   } finally {
-    await page.getByRole("button", { name: "Exit Focus mode" }).click();
+    await exit.click();
   }
+  await expect.element(focus).not.toHaveAttribute("data-pressed");
   await expect.element(other).toBeVisible();
 });

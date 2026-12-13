@@ -3,7 +3,7 @@ import { useGT } from "gt-react";
 import { FocusIcon } from "lucide-react";
 import { useCustomFrontendPreferences } from "../customFrontendPreferences";
 import { nextAttention, toggleFocus, useFocusMode } from "../customFocus";
-import { Button } from "./ui/button";
+import { Toggle } from "./ui/toggle";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import "./customWorkspace.css";
 
@@ -15,17 +15,17 @@ export function FocusButton() {
     <SharedTooltipTrigger
       label={label + "  ⌘⌥F"}
       render={
-        <Button
-          size="icon-sm"
-          variant={active ? "secondary" : "ghost-muted"}
+        <Toggle
+          size="sm"
+          variant="ghost"
           aria-label={label}
-          aria-pressed={active}
+          pressed={active}
           aria-keyshortcuts="Meta+Alt+F"
-          onClick={toggleFocus}
+          onPressedChange={toggleFocus}
         />
       }
     >
-      <FocusIcon aria-hidden="true" />
+      <FocusIcon aria-hidden="true" className={active ? "[&_circle]:fill-current" : undefined} />
     </SharedTooltipTrigger>
   );
 }

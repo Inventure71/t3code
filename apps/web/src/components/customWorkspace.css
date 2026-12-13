@@ -64,15 +64,6 @@ html[data-custom-workspace][data-gloss-original] .chat-markdown [data-gloss-labe
 }
 
 html[data-custom-workspace] {
-  & .messages-timeline-scroll[data-pinned-question] {
-    mask-image:
-      linear-gradient(transparent 2.125rem, black 2.625rem), linear-gradient(black, black);
-    mask-size:
-      100% 100%,
-      var(--app-scrollbar-width) 100%;
-    mask-position: left, right;
-    mask-repeat: no-repeat;
-  }
   & [data-slot="composer-shell"] {
     --chat-composer-glass-surface: color-mix(
       in srgb,

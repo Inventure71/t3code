@@ -27,6 +27,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { FocusButton } from "../CustomWorkspace";
+import { ReadingSlot } from "./ReadingTools";
 import { isCustomMacFrontend } from "../../customMacFrontend";
 import { isTrailingDoubleClick } from "../Sidebar.logic";
 import { Badge } from "../ui/badge";
@@ -292,13 +293,17 @@ export const ChatHeader = memo(function ChatHeader({
       ref={breadcrumbContainerRef}
       className={cn(
         "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
+        isCustomMacFrontend && "@container/chat-title",
         rightPanelOpen ? "pr-10" : "pr-24",
       )}
       onContextMenu={handleHeaderContextMenu}
     >
       <WorkspaceBreadcrumb
         ariaLabel={gt`Thread breadcrumb`}
-        className="flex-1 overflow-clip [overflow-clip-margin:2px]"
+        className={cn(
+          "overflow-clip [overflow-clip-margin:2px]",
+          isCustomMacFrontend && !isRenamingTitle ? "flex-initial" : "flex-1",
+        )}
       >
         {activeProject ? (
           <>
@@ -450,6 +455,7 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {isCustomMacFrontend && <ReadingSlot />}
       {isCustomMacFrontend && <FocusButton />}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>

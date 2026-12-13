@@ -2014,7 +2014,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 // Keyboard scrolling only moves the focused element; F6 and clicks land here.
                 tabIndex={-1}
                 data-workspace-focus-default
-                data-pinned-question={(!findActive && Boolean(stickyPrompt?.userText)) || undefined}
                 // LegendList defaults this to true and writes inline overflowX: "auto", overriding overflow-x-hidden.
                 showsHorizontalScrollIndicator={false}
                 className={cn(
@@ -2031,7 +2030,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
                   rows={rows}
                   jump={(index) => {
                     navigateTimeline();
-                    void listRef.current?.scrollToIndex({ index, animated: false, viewOffset: 38 });
+                    void listRef.current?.scrollToIndex({
+                      index,
+                      animated: false,
+                      viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+                    });
                   }}
                 />
               )}

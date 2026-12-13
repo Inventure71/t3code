@@ -4,7 +4,9 @@ import { AssistantCitation } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { BookmarkIcon, CornerLeftUpIcon, XIcon } from "lucide-react";
-import { createContext, use, useState } from "react";
+import { createContext, use, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { isCustomMacFrontend } from "../../customMacFrontend";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { openAssistantCitation } from "../../lib/assistantCitationNavigation";
 import { readThreadShell } from "../../state/entities";
@@ -99,6 +101,31 @@ export function SavePassage({
   );
 }
 
+const ReadingHeader = createContext<{
+  target: HTMLDivElement | null;
+  bind: (node: HTMLDivElement | null) => void;
+} | null>(null);
+
+// Each chat owns its header. Embedded chats must never publish controls into the parent.
+export function ReadingLayout({ children }: { children: ReactNode }) {
+  const [target, bind] = useState<HTMLDivElement | null>(null);
+  return isCustomMacFrontend ? (
+    <ReadingHeader value={{ target, bind }}>{children}</ReadingHeader>
+  ) : (
+    children
+  );
+}
+
+export function ReadingSlot() {
+  const header = use(ReadingHeader);
+  return (
+    <div
+      ref={header?.bind}
+      className="@container flex min-w-7 flex-1 items-center justify-end gap-2 empty:min-w-0 has-[[data-reading-bookmarks]]:min-w-24 @[42rem]/chat-title:has-[[data-reading-prompt]]:min-w-1/3"
+    />
+  );
+}
+
 export function ReadingBar({
   prompt,
   rows,
@@ -110,94 +137,102 @@ export function ReadingBar({
 }) {
   const gt = useGT();
   const store = use(ReadingMarks);
+  const target = use(ReadingHeader)?.target;
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const text = prompt?.userText;
   const question = text ? userMessagePreview(text) : null;
   if (!store || (!question && !store.marks.length)) return null;
-  return (
-    <div className="chat-composer-lane pointer-events-none absolute inset-x-0 top-1 z-30">
-      <div className="mx-auto flex max-w-(--chat-content-max-width) items-center justify-end gap-2">
-        {prompt && question && (
-          <SharedTooltipTrigger
-            label={question}
-            side="bottom"
-            render={
-              <button
-                type="button"
-                className="dropdown-glass pointer-events-auto mx-auto flex min-w-0 max-w-[85%] cursor-pointer items-center gap-2 rounded-full border border-border/70 px-3 py-1.5 text-xs text-muted-foreground shadow-sm hover:text-foreground"
-                onClick={() => jump(prompt.rowIndex)}
-              />
-            }
-          >
-            <CornerLeftUpIcon className="size-3 shrink-0" />
-            <span dir="auto" className="truncate">
+  const controls = (
+    <>
+      {prompt && question && (
+        <SharedTooltipTrigger
+          label={question}
+          side="bottom"
+          render={
+            <button
+              type="button"
+              data-reading-prompt=""
+              aria-label={question}
+              className="pointer-events-auto flex h-7 min-w-7 max-w-md cursor-pointer items-center justify-center gap-1.5 rounded-lg px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              onClick={() => jump(prompt.rowIndex)}
+            />
+          }
+        >
+          <CornerLeftUpIcon className="size-3.5 shrink-0" />
+          {target && (
+            <span dir="auto" className="hidden truncate @[9rem]:block">
               {question}
             </span>
-          </SharedTooltipTrigger>
-        )}
-        {!!store.marks.length && (
-          <div className="pointer-events-auto">
-            <Popover open={open} onOpenChange={setOpen}>
-              <PopoverTrigger
-                render={<Button variant="secondary" size="compact" aria-label={gt`Bookmarks`} />}
-              >
-                <BookmarkIcon />
-                {store.marks.length}
-              </PopoverTrigger>
-              <PopoverPopup align="end" width="md" padding="compact">
-                <h3 className="px-1.5 py-1 text-xs font-medium text-secondary-label">{gt`Bookmarks`}</h3>
-                <div className="max-h-72 overflow-y-auto">
-                  {open &&
-                    store.marks.map((mark) => {
-                      const index = rows.findIndex(
-                        (row) => row.kind === "message" && row.message.id === mark.id,
-                      );
-                      const unavailable = !mark.quote && index < 0;
-                      return (
-                        <div className="flex items-center gap-1" key={keyOf(mark)}>
-                          <button
-                            type="button"
-                            disabled={unavailable}
-                            className="min-w-0 flex-1 cursor-pointer rounded-lg p-2 text-left text-sm hover:bg-accent disabled:cursor-default disabled:text-muted-foreground"
-                            onClick={() => {
-                              setOpen(false);
-                              if (mark.quote)
-                                openAssistantCitation(
-                                  navigate,
-                                  mark.quote,
-                                  readThreadShell(mark.quote)?.source ?? null,
-                                );
-                              else jump(index);
-                            }}
-                          >
-                            <span className="line-clamp-2" dir="auto">
-                              {mark.excerpt}
-                            </span>
-                            {unavailable && (
-                              <span className="text-xs">{gt`Message not loaded`}</span>
-                            )}
-                          </button>
-                          <Button
-                            variant="ghost-muted"
-                            size="icon-sm"
-                            aria-label={gt`Remove bookmark`}
-                            onClick={() => {
-                              if (store.marks.length === 1) setOpen(false);
-                              store.toggle(mark);
-                            }}
-                          >
-                            <XIcon />
-                          </Button>
-                        </div>
-                      );
-                    })}
-                </div>
-              </PopoverPopup>
-            </Popover>
-          </div>
-        )}
-      </div>
+          )}
+        </SharedTooltipTrigger>
+      )}
+      {!!store.marks.length && (
+        <div data-reading-bookmarks="" className="pointer-events-auto shrink-0">
+          <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger
+              render={<Button variant="secondary" size="compact" aria-label={gt`Bookmarks`} />}
+            >
+              <BookmarkIcon />
+              {store.marks.length}
+            </PopoverTrigger>
+            <PopoverPopup align="end" width="md" padding="compact">
+              <h3 className="px-1.5 py-1 text-xs font-medium text-secondary-label">{gt`Bookmarks`}</h3>
+              <div className="max-h-72 overflow-y-auto">
+                {open &&
+                  store.marks.map((mark) => {
+                    const index = rows.findIndex(
+                      (row) => row.kind === "message" && row.message.id === mark.id,
+                    );
+                    const unavailable = !mark.quote && index < 0;
+                    return (
+                      <div className="flex items-center gap-1" key={keyOf(mark)}>
+                        <button
+                          type="button"
+                          disabled={unavailable}
+                          className="min-w-0 flex-1 cursor-pointer rounded-lg p-2 text-left text-sm hover:bg-accent disabled:cursor-default disabled:text-muted-foreground"
+                          onClick={() => {
+                            setOpen(false);
+                            if (mark.quote)
+                              openAssistantCitation(
+                                navigate,
+                                mark.quote,
+                                readThreadShell(mark.quote)?.source ?? null,
+                              );
+                            else jump(index);
+                          }}
+                        >
+                          <span className="line-clamp-2" dir="auto">
+                            {mark.excerpt}
+                          </span>
+                          {unavailable && <span className="text-xs">{gt`Message not loaded`}</span>}
+                        </button>
+                        <Button
+                          variant="ghost-muted"
+                          size="icon-sm"
+                          aria-label={gt`Remove bookmark`}
+                          onClick={() => {
+                            if (store.marks.length === 1) setOpen(false);
+                            store.toggle(mark);
+                          }}
+                        >
+                          <XIcon />
+                        </Button>
+                      </div>
+                    );
+                  })}
+              </div>
+            </PopoverPopup>
+          </Popover>
+        </div>
+      )}
+    </>
+  );
+  return target ? (
+    createPortal(controls, target)
+  ) : (
+    <div className="pointer-events-none absolute end-2 top-1 z-30 flex items-center gap-2">
+      {controls}
     </div>
   );
 }

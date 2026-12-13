@@ -109,8 +109,9 @@ conversation or **All active work** to include running threads across
 projects. You can also turn off sidebar filtering, dim Ripple, hide
 intermediate work and emphasize replies and the composer.
 
-When your message scrolls out of view, click its pinned preview to jump
-back. Agent updates and tool calls leave your message pinned.
+When your message scrolls out of view, click its preview in the title bar
+to jump back. In narrow windows, hover over the return arrow to read the
+preview. Agent updates and tool calls leave your message pinned.
 
 Hover over a timeline mark or focus the timeline and use the arrow keys to see
 the turn summary. Red means the run failed. Amber **Recovered** means the
@@ -118,7 +119,7 @@ provider confirmed a retry or the same command or tool succeeded with
 matching inputs. A gray ring means at least one failed step has no confirmed
 recovery in the loaded history. Use the bookmark icon
 beside a message or select a passage in a reply and choose **Bookmark**.
-The bookmark count above the conversation opens the list for that thread.
+The bookmark count in the title bar opens the list for that thread.
 Bookmarks are local to this frontend on this device.
 
 The composer defaults to project stashes. Use the stash header to browse
