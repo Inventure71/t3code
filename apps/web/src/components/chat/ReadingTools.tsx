@@ -14,7 +14,7 @@ import { Button } from "../ui/button";
 import { Popover, PopoverTrigger, PopoverPopup } from "../ui/popover";
 import {
   markdownPlainText,
-  resolveTimelineMinimapPreview,
+  userMessagePreview,
   type TimelineMinimapItem,
 } from "./timelineMinimapItems";
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
@@ -112,9 +112,8 @@ export function ReadingBar({
   const store = use(ReadingMarks);
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const question = resolveTimelineMinimapPreview(
-    prompt && { ...prompt, assistantText: null },
-  )?.userText;
+  const text = prompt?.userText;
+  const question = text ? userMessagePreview(text) : null;
   if (!store || (!question && !store.marks.length)) return null;
   return (
     <div className="chat-composer-lane pointer-events-none absolute inset-x-0 top-1 z-30">

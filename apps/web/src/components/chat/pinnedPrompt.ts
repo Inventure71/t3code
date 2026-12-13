@@ -4,6 +4,19 @@ import { BackgroundThreadContext } from "./backgroundThread";
 import type { MessagesTimelineHistoryControls } from "./MessagesTimeline";
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 import type { TimelineMinimapItem } from "./timelineMinimapItems";
+import type { ChatMessage } from "../../types";
+
+// Agent handoffs and answers to question cards also arrive with the user role.
+export function isPersonalPrompt(message: ChatMessage) {
+  return (
+    message.role === "user" &&
+    (!message.createdBy || message.createdBy === "user") &&
+    !message.senderThreadId &&
+    !message.linkedSender &&
+    !message.id.startsWith("async-answer:") &&
+    resolveUserMessagePresentation(message).attribution === null
+  );
+}
 
 export function readingPrompts(
   rows: readonly MessagesTimelineRow[],
@@ -14,15 +27,7 @@ export function readingPrompts(
     const row = rows[item.rowIndex];
     if (row?.kind !== "message") continue;
     const message = row.message;
-    // Agent handoffs and answers to question cards also arrive with the user role.
-    if (
-      (message.createdBy && message.createdBy !== "user") ||
-      message.senderThreadId ||
-      message.linkedSender ||
-      message.id.startsWith("async-answer:") ||
-      resolveUserMessagePresentation(message).attribution !== null
-    )
-      continue;
+    if (!isPersonalPrompt(message)) continue;
     if (item.userText?.trim()) {
       prompts.push(item);
     } else {

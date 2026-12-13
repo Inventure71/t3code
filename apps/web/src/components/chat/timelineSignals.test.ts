@@ -31,17 +31,18 @@ function base(ordinal: number) {
     parentItemId: null,
   };
 }
-const prompt = (id: RunId, ordinal: number): OrchestrationV2TurnItem => ({
-  ...base(ordinal),
-  runId: id,
-  messageId: MessageId.make("prompt-" + id),
-  type: "user_message",
-  text: "Check the build",
-  createdBy: "user",
-  creationSource: "web",
-  inputIntent: "turn_start",
-  attachments: [],
-});
+const prompt = (id: RunId, ordinal: number) =>
+  ({
+    ...base(ordinal),
+    runId: id,
+    messageId: MessageId.make("prompt-" + id),
+    type: "user_message",
+    text: "Check the build",
+    createdBy: "user",
+    creationSource: "web",
+    inputIntent: "turn_start",
+    attachments: [],
+  }) satisfies OrchestrationV2TurnItem;
 const command = (ordinal: number, input: string, exitCode: number) => ({
   ...base(ordinal),
   type: "command_execution" as const,
@@ -97,6 +98,25 @@ it("keeps late results with their run and gives the failed run priority", () => 
   expect(markers([failed, retried], runs).get(firstId)?.issue?.outcome).toBe("failed");
   expect(markers([], runs).get(firstId)?.issue?.outcome).toBe("failed");
 });
+it("keeps retries and late change markers with their originating work across handoffs", () => {
+  const update = {
+    ...prompt(runId, 2),
+    messageId: MessageId.make("worker-report"),
+    createdBy: "agent" as const,
+    creationSource: "mcp" as const,
+  };
+  const change = {
+    ...base(5),
+    type: "file_change" as const,
+    fileName: "app.ts",
+    newStr: "updated",
+  };
+  const result = markers([failed, update, command(3, "vp build", 0), prompt(nextRun, 4), change]);
+  expect(result.get(firstId)?.dots).toEqual(new Set(["recovered", "change"]));
+  expect(result.get(update.messageId)?.dots.size).toBe(0);
+  expect(result.get("prompt-release")?.dots.size).toBe(0);
+});
+
 it("matches tools by name and complete arguments and respects explicit provider recovery", () => {
   const tool = {
     ...base(1),

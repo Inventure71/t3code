@@ -4,6 +4,7 @@ import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as DateTime from "effect/DateTime";
 import type { TimelineEntry } from "../../session-logic";
 import type { TurnDiffSummary } from "../../types";
+import { isPersonalPrompt } from "./pinnedPrompt";
 import type { MessagesTimelineRow, TimelineLatestRun } from "./MessagesTimeline.logic";
 
 export type SignalRun = Pick<OrchestrationV2Run, "id"> &
@@ -15,15 +16,20 @@ export interface TurnSignals {
   issue?: { outcome: Outcome; item?: OrchestrationV2TurnItem | undefined };
 }
 
+// The same immutable work items are revisited on every streamed update.
+const operationKeys = new WeakMap<OrchestrationV2TurnItem, string>();
+
 // Only compare complete inputs within the same run and agent. Tool names and
 // shortened display commands alone can refer to unrelated work.
 function operation(item: OrchestrationV2TurnItem | undefined) {
   if (!item?.runId) return;
+  const cached = operationKeys.get(item);
+  if (cached !== undefined) return cached;
+  let key: string;
   if (item.type === "command_execution" && item.input.trim()) {
-    return JSON.stringify([item.threadId, item.runId, item.nodeId, item.type, item.input]);
-  }
-  if (item.type === "dynamic_tool" && item.toolName && item.input != null) {
-    return stableStringify([
+    key = JSON.stringify([item.threadId, item.runId, item.nodeId, item.type, item.input]);
+  } else if (item.type === "dynamic_tool" && item.toolName && item.input != null) {
+    key = stableStringify([
       item.threadId,
       item.runId,
       item.nodeId,
@@ -31,7 +37,9 @@ function operation(item: OrchestrationV2TurnItem | undefined) {
       item.toolName,
       item.input,
     ]);
-  }
+  } else return;
+  operationKeys.set(item, key);
+  return key;
 }
 
 export function turnSignals(
@@ -64,38 +72,54 @@ export function turnSignals(
     failedRuns.set(latest.runId, undefined);
   let current: TurnSignals | undefined;
   const byRun = new Map<RunId, TurnSignals>();
-  const pending = new Map<TurnSignals, Map<string, OrchestrationV2TurnItem>>();
+  type FailedStep = { owner: TurnSignals; item: OrchestrationV2TurnItem };
+  const pending = new Map<RunId, Map<string, FailedStep>>();
 
   for (const entry of entries) {
     if (entry.kind === "message" && entry.message.role === "user") {
       current = { dots: new Set() };
       const { runId, id } = entry.message;
-      if (runId && failedRuns.has(runId) && (failedRuns.get(runId) ?? id) === id)
+      if (
+        runId &&
+        failedRuns.has(runId) &&
+        (failedRuns.get(runId) ? failedRuns.get(runId) === id : !byRun.has(runId))
+      )
         current.issue = { outcome: "failed" };
-      if (runId) byRun.set(runId, current);
+      if (
+        runId &&
+        (!byRun.has(runId) ||
+          (isPersonalPrompt(entry.message) && byRun.get(runId)?.issue?.outcome !== "failed"))
+      )
+        byRun.set(runId, current);
       signals.set(entry.id, current);
+      if (saved.has(id)) current.dots.add("bookmark");
     }
     if (!current) continue;
-    if (entry.kind === "message") {
-      const message = entry.message;
-      if (saved.has(message.id)) current.dots.add("bookmark");
-      if (message.runId && edited.has(message.runId)) current.dots.add("change");
-      if (answers.has(message.id) && message.text.trim()) current.dots.add("answer");
-    }
-    if (entry.kind === "proposed-plan") current.dots.add("plan");
     const work = entry.kind === "work" ? entry.entry : undefined;
-    if (work?.changedFiles?.length) current.dots.add("change");
     const item =
       entry.kind === "message" || entry.kind === "event"
         ? entry.projectedItem?.item
         : (work?.projectedItem?.item ?? work?.structuredPayload);
-    const type = item?.type ?? work?.itemType;
-    if (type === "approval_request") current.dots.add("approval");
-    if (type === "file_change") current.dots.add("change");
-
-    // Background steps can finish after the next prompt. Never charge their failure to that prompt.
-    const owner = item?.runId ? byRun.get(item.runId) : current;
+    const runId =
+      entry.kind === "message"
+        ? entry.message.runId
+        : entry.kind === "proposed-plan"
+          ? entry.proposedPlan.runId
+          : (item?.runId ?? work?.runId);
+    // A background step can finish after the next prompt or an agent handoff.
+    const owner = runId ? byRun.get(runId) : current;
     if (!owner) continue;
+    if (entry.kind === "message") {
+      const message = entry.message;
+      if (message.role !== "user" && saved.has(message.id)) owner.dots.add("bookmark");
+      if (message.runId && edited.has(message.runId)) owner.dots.add("change");
+      if (answers.has(message.id) && message.text.trim()) owner.dots.add("answer");
+    }
+    if (entry.kind === "proposed-plan") owner.dots.add("plan");
+    const type = item?.type ?? work?.itemType;
+    if (type === "approval_request") owner.dots.add("approval");
+    if (type === "file_change" || work?.changedFiles?.length) owner.dots.add("change");
+
     if (owner.issue?.outcome === "failed") {
       if (item?.type === "error" && item.status === "failed") owner.issue.item = item;
       continue;
@@ -115,20 +139,21 @@ export function turnSignals(
           (item.type === "dynamic_tool" && work && workEntryDisplayIndicatesToolFailure(work))));
     if (failed) {
       const key = operation(item);
-      if (!key || !item) {
+      if (!key || !item?.runId) {
         owner.issue = { outcome: "unconfirmed", item };
         continue;
       }
-      const failures = pending.get(owner) ?? new Map<string, OrchestrationV2TurnItem>();
-      failures.set(key, item);
-      pending.set(owner, failures);
-    } else if (item?.status === "completed") {
-      const failures = pending.get(owner);
+      const failures = pending.get(item.runId) ?? new Map<string, FailedStep>();
+      failures.set(key, { owner, item });
+      pending.set(item.runId, failures);
+    } else if (item?.status === "completed" && item.runId) {
+      const failures = pending.get(item.runId);
       if (!failures?.size) continue;
       const key = operation(item);
       if (!key) continue;
-      const previous = failures.get(key);
-      if (!previous || previous.id === item.id) continue;
+      const step = failures.get(key);
+      if (!step || step.item.id === item.id) continue;
+      const previous = step.item;
       if (
         item.startedAt &&
         previous.completedAt &&
@@ -136,12 +161,11 @@ export function turnSignals(
       )
         continue;
       failures.delete(key);
-      owner.issue ??= { outcome: "recovered", item: previous };
+      step.owner.issue ??= { outcome: "recovered", item: previous };
     }
   }
-  for (const [owner, failures] of pending) {
-    if (failures.size)
-      owner.issue = { outcome: "unconfirmed", item: failures.values().next().value };
+  for (const failures of pending.values()) {
+    for (const { owner, item } of failures.values()) owner.issue = { outcome: "unconfirmed", item };
   }
   for (const turn of signals.values()) {
     if (turn.issue) turn.dots.add(turn.issue.outcome);
