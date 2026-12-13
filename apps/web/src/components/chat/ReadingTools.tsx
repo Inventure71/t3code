@@ -31,12 +31,15 @@ type Mark = (typeof Saved.Type)[number];
 function keyOf(mark: Mark) {
   return JSON.stringify([mark.id, mark.quote?.start, mark.quote?.end]);
 }
+function samePassage(a: Mark, b: Mark) {
+  return a.id === b.id && a.quote?.start === b.quote?.start && a.quote?.end === b.quote?.end;
+}
 export function useReadingMarks(thread: string) {
   const [marks, save] = useLocalStorage("t3code:reading-marks:" + thread, [], Saved);
-  const has = (mark: Mark) => marks.some((m) => keyOf(m) === keyOf(mark));
+  const has = (mark: Mark) => marks.some((m) => samePassage(m, mark));
   const toggle = (mark: Mark) =>
     save((current) => {
-      const others = current.filter((m) => keyOf(m) !== keyOf(mark));
+      const others = current.filter((m) => !samePassage(m, mark));
       return others.length === current.length ? [mark, ...current] : others;
     });
   return { marks, has, toggle };
@@ -134,6 +137,12 @@ export function ReadingBar({
   const text = prompt?.userText;
   const question = text ? userMessagePreview(text) : null;
   if (!store || (!question && !store.marks.length)) return null;
+  const messageIndices = new Map<string, number>();
+  if (open && store.marks.some((mark) => !mark.quote)) {
+    for (const [index, row] of rows.entries()) {
+      if (row.kind === "message") messageIndices.set(row.message.id, index);
+    }
+  }
   const controls = (
     <>
       {prompt && question && (
@@ -172,9 +181,7 @@ export function ReadingBar({
               <div className="max-h-72 overflow-y-auto">
                 {open &&
                   store.marks.map((mark) => {
-                    const index = rows.findIndex(
-                      (row) => row.kind === "message" && row.message.id === mark.id,
-                    );
+                    const index = messageIndices.get(mark.id) ?? -1;
                     const unavailable = !mark.quote && index < 0;
                     return (
                       <div className="flex items-center gap-1" key={keyOf(mark)}>

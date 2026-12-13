@@ -940,6 +940,14 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const viewportRef = useRef<TimelineViewport | null>(null);
   const navigateTimeline = () => viewportRef.current?.navigate({ releasesFollow: true });
   const restoreReady = restoringThreadPosition && rows.length > 0;
+  // A remounted side chat can paint row zero while its saved row is still being measured.
+  const awaitingPlacement =
+    isCustomMacFrontend &&
+    restoreReady &&
+    !findActive &&
+    !citationRequest &&
+    !attentionTarget &&
+    (rememberedPosition?.atEnd === false || readyThread !== listIdentityKey);
   // Z: syncs LegendList's scroll position with which thread it shows. The list
   // is not keyed per thread and reports no "new data" event, and the restore
   // must land before paint, after LegendList's own layout effects applied the
@@ -974,14 +982,26 @@ const ConversationTimeline = memo(function ConversationTimeline({
   // LegendList announces ready before React commits the measured heights. Align once
   // in that commit, before paint. Later follow changes belong to the reader.
   const alignOpeningEnd = useStableCallback(() => {
-    if (!opensAtEnd || !liveFollowEnabled || anchorMessageId !== null || attentionTarget) return;
-    const node = listRef.current?.getScrollableNode();
-    if (node) node.scrollTop = node.scrollHeight;
+    if (
+      !liveFollowEnabled ||
+      findActive ||
+      citationRequest ||
+      anchorMessageId !== null ||
+      attentionTarget ||
+      fullscreenAppRowId !== null ||
+      (restoringThreadPosition && rememberedPosition?.atEnd === false)
+    )
+      return;
+    const list = listRef.current;
+    const node = list?.getScrollableNode();
+    if (!node || !list || list.getState().data !== rows) return;
+    const end = node.scrollHeight - node.clientHeight;
+    if (end - node.scrollTop > 1) node.scrollTop = end;
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- aligns the measured scroll node before the first paint of the new thread
   useLayoutEffect(() => {
-    if (readyThread === listIdentityKey) alignOpeningEnd();
-  }, [readyThread, listIdentityKey, alignOpeningEnd]);
+    if (readyThread === listIdentityKey && opensAtEnd) alignOpeningEnd();
+  }, [readyThread, listIdentityKey, opensAtEnd, alignOpeningEnd]);
 
   const [timelineViewportElement, setTimelineViewportElement] = useState<HTMLDivElement | null>(
     null,
@@ -1472,6 +1492,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       ? false
       : isWorking &&
           !syncing &&
+          !(isCustomMacFrontend && restoringThreadPosition) &&
           !prefersReducedMotion &&
           settlingListIdentity === null &&
           !insetSettling
@@ -2045,6 +2066,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 showsHorizontalScrollIndicator={false}
                 className={cn(
                   "messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
+                  awaitingPlacement && "opacity-0",
                   topFadeEnabled && "topbar-scroll-fade",
                 )}
                 ListHeaderComponent={listHeader}

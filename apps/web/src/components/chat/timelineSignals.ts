@@ -50,16 +50,16 @@ export function turnSignals(
   runs: readonly SignalRun[],
   latest: Pick<TimelineLatestRun, "runId" | "status"> | null,
 ) {
-  const answers = new Set(
-    rows.flatMap((row) =>
+  const answers = new Set<string>();
+  for (const row of rows) {
+    if (
       row.kind === "message" &&
       (row.showAssistantMeta || row.assistantMetaBelow) &&
       !row.assistantCopyStreaming &&
       (!row.projectedItem || row.projectedItem.item.status === "completed")
-        ? [row.message.id]
-        : [],
-    ),
-  );
+    )
+      answers.add(row.message.id);
+  }
   const signals = new Map<string, TurnSignals>();
   const edited = new Set(
     diffs.filter((d) => d.files.length || d.repositories?.length).map((d) => d.runId),

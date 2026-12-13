@@ -325,7 +325,10 @@ export function useTimelineFollow(input: TimelineFollowInput) {
         settleListScroll(
           list,
           measuredEndOffset,
-          () => readCurrentFollow().mode !== "following" || legendListRef.current !== list,
+          () =>
+            readCurrentVisit() !== visit ||
+            readCurrentFollow().mode !== "following" ||
+            legendListRef.current !== list,
         ),
       );
     });

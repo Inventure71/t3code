@@ -7,15 +7,19 @@ import type { TimelineMinimapItem } from "./timelineMinimapItems";
 import type { ChatMessage } from "../../types";
 
 // Agent handoffs and answers to question cards also arrive with the user role.
+const personalPrompts = new WeakMap<ChatMessage, boolean>();
 export function isPersonalPrompt(message: ChatMessage) {
-  return (
+  const cached = personalPrompts.get(message);
+  if (cached !== undefined) return cached;
+  const personal =
     message.role === "user" &&
     (!message.createdBy || message.createdBy === "user") &&
     !message.senderThreadId &&
     !message.linkedSender &&
     !message.id.startsWith("async-answer:") &&
-    resolveUserMessagePresentation(message).attribution === null
-  );
+    resolveUserMessagePresentation(message).attribution === null;
+  personalPrompts.set(message, personal);
+  return personal;
 }
 
 export function readingPrompts(

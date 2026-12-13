@@ -67,7 +67,7 @@ export function TimelineMinimap({
   };
 
   const [railHeight, setRailHeight] = useState(0);
-  const railRef = (node: HTMLDivElement | null) => {
+  const railRef = (node: HTMLSpanElement | null) => {
     if (!node) return;
     setRailHeight(node.getBoundingClientRect().height);
     return observeResize(node, ([entry]) => {
@@ -153,7 +153,6 @@ export function TimelineMinimap({
             "absolute top-1/2 -translate-y-1/2",
             hitStripWidth > 0 && !passThrough ? "pointer-events-auto" : "pointer-events-none",
           )}
-          ref={railRef}
           onMouseDown={() => {
             if (pressedOnStripRef.current) return;
             pressedOnStripRef.current = true;
@@ -172,6 +171,9 @@ export function TimelineMinimap({
             width: hitStripWidth,
           }}
         >
+          {/* The lane observer sets the hit strip width. Measure height independently so
+              changing that width doesn't schedule the rail observer again in the same frame. */}
+          <span ref={railRef} aria-hidden className="pointer-events-none absolute inset-y-0 w-px" />
           <TimelineMinimapNavigationButton
             direction="previous"
             disabled={previousItem === null}
