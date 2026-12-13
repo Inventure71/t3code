@@ -51,7 +51,11 @@ const command = (ordinal: number, input: string, exitCode: number) => ({
   status: exitCode ? ("failed" as const) : ("completed" as const),
 });
 const first = prompt(runId, 0);
-function markers(items: OrchestrationV2TurnItem[], runs: SignalRun[] = []) {
+function markers(
+  items: OrchestrationV2TurnItem[],
+  runs: SignalRun[] = [],
+  marks: { id: string }[] = [],
+) {
   const entries = deriveTimelineEntriesFromVisibleTurnItems({
     optimisticMessages: [],
     visibleTurnItems: [first, ...items].map((item, position) => ({
@@ -62,82 +66,70 @@ function markers(items: OrchestrationV2TurnItem[], runs: SignalRun[] = []) {
       sourceItemId: item.id,
     })),
   });
-  return turnSignals(entries, [], [], [], runs, null);
+  return turnSignals(entries, marks, runs, null);
 }
 const failed = command(1, "vp build", 1);
 const retried = command(2, "vp build", 0);
 const firstId = "prompt-build";
 
-it("requires a matching successful retry after the failure, even in a completed run", () => {
-  expect(markers([failed, retried]).get(firstId)?.issue?.outcome).toBe("recovered");
-  for (const other of [
-    command(2, "vp test", 0),
-    { ...retried, startedAt: first.startedAt },
-    { ...retried, status: "running" as const },
-    { ...retried, status: "cancelled" as const },
-    { ...retried, status: "completed" as const, exitCode: 1 },
-  ]) {
-    expect(
-      markers([failed, other], [{ id: runId, status: "completed" }]).get(firstId)?.issue?.outcome,
-    ).toBe("unconfirmed");
+it("shows no markers for tool failures, retries, changes or completed answers", () => {
+  const change = {
+    ...base(3),
+    type: "file_change" as const,
+    fileName: "app.ts",
+    newStr: "updated",
+  };
+  const error = {
+    ...base(4),
+    type: "error" as const,
+    failure: { class: "provider_error" as const, message: "Retry", code: null, retryable: true },
+    retry: { attempt: 1, maxAttempts: 3, retryDelayMs: null },
+  };
+  const answer = {
+    ...base(5),
+    type: "assistant_message" as const,
+    messageId: MessageId.make("answer"),
+    text: "Done",
+    streaming: false,
+  };
+  for (const items of [[failed], [failed, retried, change, error, answer]]) {
+    const result = markers(items, [{ id: runId, status: "completed" }], [{ id: "unrelated" }]);
+    expect(result.get(firstId)?.dots.size ?? 0).toBe(0);
   }
-  expect(markers([failed, retried, command(3, "vp test", 2)]).get(firstId)?.issue?.outcome).toBe(
-    "unconfirmed",
-  );
 });
-it("keeps late results with their run and gives the failed run priority", () => {
-  const next = prompt(nextRun, 2);
-  const success = { ...command(3, "vp build", 0), runId: nextRun };
-  const results = markers([failed, next, success]);
-  expect(results.get(firstId)?.issue?.outcome).toBe("unconfirmed");
-  expect(results.get("prompt-release")?.issue).toBeUndefined();
-  const late = markers([failed, next, command(3, "vp build", 0)]);
-  expect(late.get(firstId)?.issue?.outcome).toBe("recovered");
-  expect(late.get("prompt-release")?.issue).toBeUndefined();
-  const runs = [{ id: runId, status: "failed" as const, userMessageId: MessageId.make(firstId) }];
-  expect(markers([failed, retried], runs).get(firstId)?.issue?.outcome).toBe("failed");
-  expect(markers([], runs).get(firstId)?.issue?.outcome).toBe("failed");
-});
-it("keeps retries and late change markers with their originating work across handoffs", () => {
+
+it("keeps a failed run and a bookmarked response on their prompt across handoffs", () => {
   const update = {
     ...prompt(runId, 2),
     messageId: MessageId.make("worker-report"),
     createdBy: "agent" as const,
     creationSource: "mcp" as const,
   };
-  const change = {
+  const late = {
+    ...base(4),
+    type: "assistant_message" as const,
+    messageId: MessageId.make("late"),
+    text: "Partial reply",
+    streaming: false,
+  };
+  const error = {
     ...base(5),
-    type: "file_change" as const,
-    fileName: "app.ts",
-    newStr: "updated",
-  };
-  const result = markers([failed, update, command(3, "vp build", 0), prompt(nextRun, 4), change]);
-  expect(result.get(firstId)?.dots).toEqual(new Set(["recovered", "change"]));
-  expect(result.get(update.messageId)?.dots.size).toBe(0);
-  expect(result.get("prompt-release")?.dots.size).toBe(0);
-});
-
-it("matches tools by name and complete arguments and respects explicit provider recovery", () => {
-  const tool = {
-    ...base(1),
-    type: "dynamic_tool" as const,
-    toolName: "read",
-    input: { path: "app.ts", line: 2 },
+    type: "error" as const,
     status: "failed" as const,
+    failure: {
+      class: "provider_error" as const,
+      message: "Connection lost",
+      code: null,
+      retryable: false,
+    },
   };
-  const retry = { ...tool, ...base(2), input: { line: 2, path: "app.ts" } };
-  expect(markers([tool, retry]).get(firstId)?.issue?.outcome).toBe("recovered");
-  expect(
-    markers([tool, { ...retry, input: { path: "app.ts", line: 3 } }]).get(firstId)?.issue?.outcome,
-  ).toBe("unconfirmed");
-  expect(
-    markers([
-      {
-        ...base(1),
-        type: "error",
-        failure: { class: "provider_error", message: "Retry", code: null, retryable: true },
-        retry: { attempt: 1, maxAttempts: 3, retryDelayMs: null },
-      },
-    ]).get(firstId)?.issue?.outcome,
-  ).toBe("recovered");
+  const result = markers(
+    [failed, update, prompt(nextRun, 3), late, error],
+    [{ id: runId, status: "failed", userMessageId: MessageId.make(firstId) }],
+    [{ id: late.messageId }, { id: "prompt-release" }],
+  );
+  expect(result.get(firstId)?.dots).toEqual(new Set(["failed", "bookmark"]));
+  expect(result.get(firstId)?.failure).toBe("Connection lost");
+  expect(result.get(update.messageId)?.dots.size ?? 0).toBe(0);
+  expect(result.get("prompt-release")?.dots).toEqual(new Set(["bookmark"]));
 });

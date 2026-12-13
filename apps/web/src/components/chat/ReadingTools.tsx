@@ -14,7 +14,7 @@ import { isCustomMacFrontend } from "../../customMacFrontend";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { openAssistantCitation } from "../../lib/assistantCitationNavigation";
 import { readThreadShell } from "../../state/entities";
-import type { TurnSignal, TurnSignals } from "./timelineSignals";
+import type { TurnSignal } from "./timelineSignals";
 import { Button } from "../ui/button";
 import { Popover, PopoverTrigger, PopoverPopup } from "../ui/popover";
 import { userMessagePreview, type TimelineMinimapItem } from "./timelineMinimapItems";
@@ -235,73 +235,21 @@ export function ReadingBar({
   );
 }
 
-const orderedSignals: TurnSignal[] = [
-  "failed",
-  "unconfirmed",
-  "recovered",
-  "approval",
-  "bookmark",
-  "plan",
-  "change",
-  "answer",
-];
-const colors = {
-  approval: "bg-warning",
-  failed: "bg-error-foreground",
-  recovered: "bg-warning-foreground",
-  unconfirmed: "border border-muted-foreground bg-background",
-  plan: "bg-info",
-  change: "bg-success",
-  answer: "bg-foreground/60",
-  bookmark: "bg-primary",
-};
-
-function IssueDetail({ issue }: { issue: NonNullable<TurnSignals["issue"]> }) {
-  const gt = useGT();
-  const { item, outcome } = issue;
-  if (outcome === "failed")
-    return item?.type === "error" ? item.failure.message.slice(0, 200) : null;
-  if (outcome === "recovered") {
-    if (item?.type === "error") return gt`The provider confirmed a successful retry.`;
-    if (item?.type === "command_execution") return gt`The same command succeeded on retry.`;
-    return gt`The same tool succeeded with matching inputs.`;
-  }
-  const reason =
-    item?.type === "command_execution" && item.exitCode != null && item.exitCode !== 0
-      ? gt`Command exited with code ${{ code: item.exitCode }}.`
-      : item?.type === "dynamic_tool" && item.toolName
-        ? gt`${{ tool: item.toolName }} failed.`
-        : gt`A step failed.`;
-  return (
-    <>
-      {reason} {gt`No matching successful retry was recorded.`}
-    </>
-  );
-}
+const orderedSignals: TurnSignal[] = ["failed", "bookmark"];
+const colors = { failed: "bg-error-foreground", bookmark: "bg-primary" };
 
 export function SignalDots({
   signals,
   labels = false,
-  issue,
+  failure,
 }: {
   signals: ReadonlySet<TurnSignal>;
   labels?: boolean;
-  issue?: TurnSignals["issue"];
+  failure?: string | undefined;
 }) {
   const gt = useGT();
   const visible = orderedSignals.filter((signal) => signals.has(signal));
-  const titles = labels
-    ? {
-        approval: gt`Approval`,
-        failed: gt`Run failed`,
-        recovered: gt`Recovered`,
-        unconfirmed: gt`Unconfirmed`,
-        plan: gt`Plan`,
-        change: gt`Changes`,
-        answer: gt`Final answer`,
-        bookmark: gt`Bookmark`,
-      }
-    : null;
+  const titles = labels ? { failed: gt`Run failed`, bookmark: gt`Bookmark` } : null;
   return (
     <>
       <span
@@ -311,7 +259,7 @@ export function SignalDots({
             : "absolute top-0 left-0 flex -translate-y-1/2 gap-0.5"
         }
       >
-        {(labels ? visible : visible.slice(0, 2)).map((s) => (
+        {visible.map((s) => (
           <span className="flex items-center gap-1" key={s}>
             <span
               className={
@@ -324,9 +272,9 @@ export function SignalDots({
           </span>
         ))}
       </span>
-      {issue && (
+      {failure && (
         <span className="mt-1 line-clamp-2 text-xs leading-4 text-pretty wrap-anywhere">
-          <IssueDetail issue={issue} />
+          {failure}
         </span>
       )}
     </>

@@ -894,7 +894,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const minimapItems = deriveTimelineMinimapItems(rows);
   const signals =
     isCustomMacFrontend && minimapItems.length >= TIMELINE_MINIMAP_MIN_ITEMS
-      ? turnSignals(timelineEntries, turnDiffSummaries, reading.marks, rows, runsProp, latestRun)
+      ? turnSignals(timelineEntries, reading.marks, runsProp, latestRun)
       : undefined;
   const prompts = isCustomMacFrontend ? readingPrompts(rows, minimapItems) : [];
   const gapSeamsByRow = historyGapSeamsByRow(

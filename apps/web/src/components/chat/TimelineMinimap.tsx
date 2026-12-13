@@ -233,9 +233,13 @@ export function TimelineMinimap({
             type="button"
           >
             {marks.map((markItems, index) => {
-              const dots = signals
-                ? new Set(markItems.flatMap((item) => Array.from(signals.get(item.id)?.dots ?? [])))
-                : null;
+              const dots = !signals?.size
+                ? undefined
+                : markItems.length === 1
+                  ? signals.get(markItems[0]!.id)?.dots
+                  : new Set(
+                      markItems.flatMap((item) => Array.from(signals.get(item.id)?.dots ?? [])),
+                    );
               const top = `${resolveTimelineMinimapTopPercent(index, markCount)}%`;
               const activeDistance =
                 activeMarkIndex === null ? null : Math.abs(index - activeMarkIndex);
@@ -295,7 +299,11 @@ export function TimelineMinimap({
                   </span>
                   {activeSignals && activeSignals.dots.size > 0 && (
                     <span id={descriptionId}>
-                      <SignalDots signals={activeSignals.dots} labels issue={activeSignals.issue} />
+                      <SignalDots
+                        signals={activeSignals.dots}
+                        labels
+                        failure={activeSignals.failure}
+                      />
                     </span>
                   )}
                   {activeItem.assistantText ? (

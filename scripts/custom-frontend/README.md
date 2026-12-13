@@ -135,10 +135,8 @@ to jump back. In narrow windows, hover over the return arrow to read the
 preview. Agent updates and tool calls leave your message pinned.
 
 Hover over a timeline mark or focus the timeline and use the arrow keys to see
-the turn summary. Red means the run failed. Amber **Recovered** means the
-provider confirmed a retry or the same command or tool succeeded with
-matching inputs. A gray ring means at least one failed step has no confirmed
-recovery in the loaded history.
+the turn summary. Only bookmarks and failed runs have dots. A red dot means
+the run itself failed. Individual tool errors and retries leave no marker.
 
 Select text in a reply and choose **Bookmark** to save that passage.
 For your own prompts or selections over 8,000 characters, choose
