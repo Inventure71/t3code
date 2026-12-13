@@ -32,9 +32,10 @@ it("reserves capacity for a new reply, shares its work, and drops history after 
 it("retries a visible message when Gloss is ready again", async () => {
   vi.useFakeTimers();
   let ready = false;
+  let accepting = false;
   const format = vi.fn(
     async (_text: string): Promise<readonly GlossSpan[] | typeof glossUnavailable> => {
-      if (!ready) return glossUnavailable;
+      if (!accepting) return glossUnavailable;
       return [];
     },
   );
@@ -51,9 +52,13 @@ it("retries a visible message when Gloss is ready again", async () => {
   expect(status).toHaveBeenCalledTimes(1);
   ready = true;
   await vi.advanceTimersByTimeAsync(2_000);
+  expect(format).toHaveBeenCalledTimes(2);
+  accepting = true;
+  await vi.advanceTimersByTimeAsync(1_000);
   await expect(visible.result).resolves.toEqual([]);
   await expect(backfill.result).resolves.toEqual([]);
   expect(format.mock.calls.map(([text]) => text)).toEqual([
+    "reply stays open",
     "reply stays open",
     "reply stays open",
     "older reply",

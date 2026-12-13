@@ -85,22 +85,28 @@ async function glossRequest(path: "/v1/status" | "/v1/format", body?: unknown) {
     if (capability === pending) capability = undefined;
     return null;
   }
-  const response = await fetch(GLOSS_ORIGIN + path, {
-    method: body === undefined ? "GET" : "POST",
-    credentials: "omit",
-    cache: "no-store",
-    redirect: "error",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Gloss-Client": CLIENT,
-      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-    },
-    body: body === undefined ? null : JSON.stringify(body),
-    signal: AbortSignal.timeout(10_000),
-  });
-  if ((response.status === 401 || response.status === 403) && capability === pending)
-    capability = undefined;
-  return response;
+  const send = (current: string) =>
+    fetch(GLOSS_ORIGIN + path, {
+      method: body === undefined ? "GET" : "POST",
+      credentials: "omit",
+      cache: "no-store",
+      redirect: "error",
+      headers: {
+        Authorization: `Bearer ${current}`,
+        "Gloss-Client": CLIENT,
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      body: body === undefined ? null : JSON.stringify(body),
+      signal: AbortSignal.timeout(10_000),
+    });
+  const response = await send(token);
+  if (response.status !== 401 && response.status !== 403) return response;
+  // A refresh can rotate the local capability while messages are in flight.
+  if (capability === pending) capability = undefined;
+  const refreshed = (capability ??= loadCapability());
+  const next = await refreshed;
+  if (next === null && capability === refreshed) capability = undefined;
+  return next && next !== token ? send(next) : response;
 }
 
 type GlossStatus = "ready" | "loading" | "unavailable";

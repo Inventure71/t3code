@@ -11,7 +11,7 @@ type Job = {
   viewers: number;
   warmers: number;
   phase: "queued" | "running" | "waiting";
-  retried: boolean;
+  retries: number;
   result: Promise<Spans>;
   resolve: (result: Spans) => void;
 };
@@ -51,7 +51,7 @@ export function createGlossQueue(input: {
     recovery = setTimeout(async () => {
       recovery = null;
       checking = true;
-      const ready = (await input.status()) === "ready";
+      const ready = (await input.status().catch(() => "unavailable")) === "ready";
       checking = false;
       const style = input.currentStyle();
       retryDelay = ready ? 1_000 : Math.min(retryDelay * 2, 4_000);
@@ -60,7 +60,7 @@ export function createGlossQueue(input: {
         if (job.style !== style || job.revision !== revision()) finish(job, null);
         else if (ready) {
           job.phase = "queued";
-          job.retried = true;
+          job.retries++;
         }
       }
       if ([...jobs.values()].some((job) => job.phase === "waiting")) retryWhenReady();
@@ -75,15 +75,25 @@ export function createGlossQueue(input: {
         finish(job, null);
     }
     while (running < 2) {
-      const queued = [...jobs.values()].filter((job) => job.phase === "queued");
-      // Reserve one slot for arrivals and start backfill only when the queue is idle.
+      let arrival: Job | undefined;
+      let visible: Job | undefined;
+      let backfill: Job | undefined;
+      let waiting = false;
+      for (const item of jobs.values()) {
+        if (item.phase === "waiting" && item.viewers > 0) waiting = true;
+        if (item.phase !== "queued") continue;
+        if (item.live) {
+          arrival = item;
+          break;
+        }
+        if (item.viewers > 0) visible = item;
+        if (item.warmers > 0) backfill ??= item;
+      }
+      // Reserve a slot for arrivals, then prefer the newest viewer over idle backfill.
       const job =
-        queued.find((item) => item.live) ??
-        (runningHistory === 0 ? queued.findLast((item) => item.viewers > 0) : undefined) ??
-        (running === 0 &&
-        ![...jobs.values()].some((item) => item.phase === "waiting" && item.viewers > 0)
-          ? queued.find((item) => item.warmers > 0)
-          : undefined);
+        arrival ??
+        (runningHistory === 0 ? visible : undefined) ??
+        (running === 0 && !waiting ? backfill : undefined);
       if (!job) break;
       const history = !job.live;
       job.phase = "running";
@@ -94,7 +104,7 @@ export function createGlossQueue(input: {
         .then(
           (result) => {
             if (result !== glossUnavailable) finish(job, result);
-            else if (!job.retried && job.viewers > 0) {
+            else if (job.retries < 2 && job.viewers > 0) {
               job.phase = "waiting";
               retryWhenReady();
             } else {
@@ -132,7 +142,7 @@ export function createGlossQueue(input: {
         viewers: 0,
         warmers: 0,
         phase: "queued",
-        retried: false,
+        retries: 0,
         resolve: deferred.resolve,
         result: deferred.promise,
       };
