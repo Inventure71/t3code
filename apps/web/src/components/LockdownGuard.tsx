@@ -81,13 +81,13 @@ export function LockdownHeader({ target }: { target: LockTarget }) {
   const navigate = useNavigate();
   const timed = useFocusSession() > 0;
   return (
-    <div className="flex items-center justify-between gap-2 text-xs">
-      <Button size="sm" variant="ghost" onClick={() => void navigate(destination(target))}>
+    <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+      <Button size="xs" variant="ghost" onClick={() => void navigate(destination(target))}>
         <ShieldIcon />
         {gt`Locked thread`}
       </Button>
       {!timed && (
-        <Button size="sm" variant="ghost-muted" onClick={toggleFocus}>{gt`Exit Lockdown`}</Button>
+        <Button size="xs" variant="ghost-muted" onClick={toggleFocus}>{gt`Exit Lockdown`}</Button>
       )}
     </div>
   );

@@ -158,6 +158,7 @@ export function FocusButton({ thread }: { thread: ScopedThreadRef }) {
         <div className="flex flex-col gap-3 p-2 text-sm">
           <ToggleGroup
             variant="segmented"
+            className="grid w-full grid-cols-2"
             aria-label={gt`Focus mode`}
             value={[(timed ? !!pinned : strict) ? "lockdown" : "focus"]}
             onValueChange={(v) => {
