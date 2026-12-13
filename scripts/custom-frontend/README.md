@@ -55,8 +55,9 @@ to set off a burst or drag to leave a trail of sparks.
 **Reflect off messages and previews** makes them, the composer and the thread
 details card act as solid surfaces: waves, air, sparks and wax hit them and go
 around them instead of passing through. An open right panel ends the scene at
-its edge. Assistant replies follow the width of the rendered lines. Clicking a
-covered part of the scene sends the pulse to the nearest visible edge.
+its edge. Solid replies use the entire card. On transparent replies, Ripple follows
+the rendered lines. Clicking a covered part of the scene sends the pulse
+to the nearest visible edge.
 
 ## Gloss
 

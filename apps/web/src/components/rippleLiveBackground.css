@@ -1,3 +1,5 @@
+@reference "../index.css";
+
 @layer components {
   :where([data-slot="sidebar-wrapper"]:has(> [data-ripple-live-background])) {
     :where([data-app-sidebar], [data-chat-column]) {

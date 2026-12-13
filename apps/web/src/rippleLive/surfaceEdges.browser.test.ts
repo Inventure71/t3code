@@ -85,6 +85,50 @@ it("holds fixed cards still while the timeline scrolls and reports the docked pa
   }
 });
 
+it("measures newly visible paragraphs after scrolling or resuming a tall reply", async () => {
+  const workspace = document.createElement("div");
+  workspace.style.cssText = "position:fixed;inset:0 auto auto 0;width:400px;height:220px";
+  workspace.innerHTML = `
+    <div data-assistant-citation-viewport>
+      <div class="messages-timeline-scroll" style="height:220px;overflow:auto">
+        <div data-message-role="assistant">
+          <div data-thread-find-text style="font:16px/22px monospace">
+            ${'<p style="margin:0">short</p>'.repeat(100)}
+            <p style="margin:0">a much wider last paragraph</p>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  document.body.append(workspace);
+  const edges = createSurfaceEdges(workspace, () => {});
+  try {
+    const bounds = workspace.getBoundingClientRect();
+    const grid = createRippleGrid(400, 220);
+    const scroller = workspace.querySelector<HTMLElement>(".messages-timeline-scroll")!;
+    const bottom = () => edges.sample(bounds, grid, true)?.[18 * grid.columns + 15];
+    using ranges = vi.spyOn(Range.prototype, "getClientRects");
+    expect(bottom()).toBe(0);
+    expect(ranges.mock.calls.length).toBeLessThan(100);
+    scroller.scrollTop = scroller.scrollHeight;
+    scroller.dispatchEvent(new Event("scroll"));
+    expect(bottom()).toBe(1);
+    edges.suspend();
+    workspace.querySelector("p:last-child")!.textContent = "short";
+    await Promise.resolve();
+    edges.resume();
+    expect(bottom()).toBe(0);
+    const message = workspace.querySelector<HTMLElement>("[data-thread-find-text]")!;
+    message.style.backgroundColor = "#211f2a";
+    await Promise.resolve();
+    ranges.mockClear();
+    expect(bottom()).toBe(1);
+    expect(ranges).not.toHaveBeenCalled();
+  } finally {
+    edges.dispose();
+    workspace.remove();
+  }
+});
+
 it("tracks growing replies and tall clipped cards throughout a virtualized lane", async () => {
   const workspace = document.createElement("div");
   workspace.style.cssText = "position:fixed;inset:0 auto auto 0;width:640px;height:396px";

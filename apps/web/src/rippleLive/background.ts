@@ -329,11 +329,17 @@ export function startRippleLive(
       document.hidden ||
       !visible ||
       (!preview && previewCount > 0) ||
-      preferences.intensity === 0 ||
-      resizeTimer !== undefined ||
-      !bounds.width ||
-      !bounds.height
+      preferences.intensity === 0
     ) {
+      stop();
+      edges.suspend();
+      return;
+    }
+    if (edges.resume()) {
+      restage();
+      return;
+    }
+    if (resizeTimer !== undefined || !bounds.width || !bounds.height) {
       stop();
       return;
     }
@@ -400,7 +406,7 @@ export function startRippleLive(
     event.preventDefault();
     renderer = null;
     canvas.removeAttribute("data-painted");
-    stop();
+    sync();
   }
 
   function contextRestored() {

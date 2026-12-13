@@ -11,27 +11,53 @@ const PANEL = '[data-preview-panel-mode="inline"]';
 const WATCHED = `${VIEWPORT}, ${FIXED}`;
 const CARD_RADIUS = 16;
 
+function hasReplyCard(element: Element) {
+  const color = getComputedStyle(element).backgroundColor;
+  return color !== "transparent" && !/^rgba\(.*,\s*0\)$/.test(color) && !/\/\s*0%?\)$/.test(color);
+}
+
 interface Prose {
   width: number;
   height: number;
+  from: number;
+  to: number;
   lines: DOMRect[];
 }
 
 // The assistant wrapper fills the lane. Only the rendered lines and embedded cards
 // should displace the scene. Cache offsets so scrolling and row moves need no text layout.
-function measureProse(element: Element, box: DOMRect): Prose {
+function measureProse(element: Element, box: DOMRect, viewport: DOMRect): Prose {
+  // A streaming reply can be hundreds of paragraphs tall. Leave a half-screen margin
+  // so a scroll within the measured band doesn't have to read layout again.
+  const tall = viewport.height > 0 && box.height > viewport.height * 2;
+  const from = tall ? Math.max(0, viewport.top - box.top - viewport.height / 2) : 0;
+  const to = tall
+    ? Math.min(box.height, viewport.bottom - box.top + viewport.height / 2)
+    : box.height;
   const lines: DOMRect[] = [];
   const range = document.createRange();
-  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  const walker = document.createTreeWalker(
+    element,
+    NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
+    {
+      acceptNode(node) {
+        if (!(node instanceof Element)) return NodeFilter.FILTER_ACCEPT;
+        if (node.matches("pre, table, [data-ripple-preview]")) return NodeFilter.FILTER_REJECT;
+        if (tall && node.matches("p, li, ul, ol, blockquote, h1, h2, h3, h4, h5, h6")) {
+          const rect = node.getBoundingClientRect();
+          if (rect.height && (rect.bottom < box.top + from || rect.top > box.top + to))
+            return NodeFilter.FILTER_REJECT;
+        }
+        return NodeFilter.FILTER_SKIP;
+      },
+    },
+  );
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (
-      !node.textContent?.trim() ||
-      node.parentElement?.closest("pre, table, [data-ripple-preview]")
-    )
-      continue;
+    if (!node.textContent?.trim()) continue;
     range.selectNodeContents(node);
     for (const rect of range.getClientRects()) {
-      if (!rect.width || !rect.height) continue;
+      if (!rect.width || !rect.height || rect.bottom < box.top + from || rect.top > box.top + to)
+        continue;
       const x = rect.x - box.x;
       const y = rect.y - box.y;
       const last = lines.at(-1);
@@ -51,7 +77,7 @@ function measureProse(element: Element, box: DOMRect): Prose {
     line.width += 10;
     line.height += 4;
   }
-  return { width: box.width, height: box.height, lines };
+  return { width: box.width, height: box.height, from, to, lines };
 }
 
 interface TimelineGeometry {
@@ -84,6 +110,7 @@ export function createSurfaceEdges(
   let geometryDirty = true;
   let maskDirty = true;
   let enabled = false;
+  let suspended = false;
   let revision = 0;
   let prose = new WeakMap<Element, Prose>();
   let hasEdges = false;
@@ -102,6 +129,7 @@ export function createSurfaceEdges(
   });
 
   function panelEdge() {
+    if (suspended) return panelLeft;
     const next = workspace.querySelector(PANEL);
     if (next !== panel) {
       if (panel) resize.unobserve(panel);
@@ -119,7 +147,12 @@ export function createSurfaceEdges(
       if (type === "attributes") {
         if (target === panel || (target instanceof Element && target.matches(PANEL)))
           checkPanel = true;
-        if (enabled && target instanceof Element && positioned.has(target)) invalidateGeometry();
+        if (enabled && target === workspace.ownerDocument.documentElement) {
+          prose = new WeakMap();
+          invalidateGeometry();
+        } else if (enabled && target instanceof Element && positioned.has(target)) {
+          invalidateGeometry();
+        }
         continue;
       }
       if (type === "childList") {
@@ -140,6 +173,10 @@ export function createSurfaceEdges(
     if (checkPanel && panelEdge() !== previous) onPanelChange();
   });
   function watch() {
+    if (!preview)
+      changes.observe(workspace.ownerDocument.documentElement, {
+        attributeFilter: ["class", "data-theme-id"],
+      });
     changes.observe(root, {
       childList: true,
       subtree: true,
@@ -149,7 +186,7 @@ export function createSurfaceEdges(
   }
   watch();
   const onScroll = ({ target }: Event) => {
-    if (!enabled || !(target instanceof Element) || !target.closest(VIEWPORT)) return;
+    if (suspended || !enabled || !(target instanceof Element) || !target.closest(VIEWPORT)) return;
     if (timelines.some(({ scroller }) => scroller === target)) maskDirty = true;
     else invalidateGeometry();
   };
@@ -186,7 +223,11 @@ export function createSurfaceEdges(
         if (!box.width || !box.height) continue;
         obstacles.push({
           box,
-          message: obstacle.hasAttribute("data-thread-find-text") ? obstacle : null,
+          // Solid replies displace the scene across the entire card, including the space after a short line.
+          message:
+            obstacle.hasAttribute("data-thread-find-text") && !hasReplyCard(obstacle)
+              ? obstacle
+              : null,
         });
       }
       nextTimelines.push({ clip, scroller, viewport, topAtRead, leftAtRead, obstacles });
@@ -294,8 +335,14 @@ export function createSurfaceEdges(
         }
         const x = box.left - scrollX;
         let layout = prose.get(message);
-        if (!layout || layout.width !== box.width || layout.height !== box.height) {
-          layout = measureProse(message, new DOMRect(x, y, box.width, box.height));
+        if (
+          !layout ||
+          layout.width !== box.width ||
+          layout.height !== box.height ||
+          layout.from > Math.max(0, viewport.top - y) ||
+          layout.to < Math.min(box.height, viewport.bottom - y)
+        ) {
+          layout = measureProse(message, new DOMRect(x, y, box.width, box.height), viewport);
           prose.set(message, layout);
         }
         for (const line of layout.lines) {
@@ -312,6 +359,26 @@ export function createSurfaceEdges(
   return {
     sample,
     panelEdge,
+    suspend() {
+      if (suspended) return;
+      suspended = true;
+      changes.disconnect();
+      resize.disconnect();
+      panel = null;
+      observed.clear();
+      positioned.clear();
+      timelines = [];
+      fixed = [];
+      prose = new WeakMap();
+      invalidateGeometry();
+    },
+    resume() {
+      if (!suspended) return false;
+      suspended = false;
+      watch();
+      const previous = panelLeft;
+      return panelEdge() !== previous;
+    },
     get revision() {
       return revision;
     },
