@@ -57,7 +57,9 @@ export function TimelineMinimap({
   onSelect: (item: TimelineMinimapItem) => void;
 }) {
   const gt = useGT();
-  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const setActiveIndex = (index: number | null) =>
+    setActiveId(index === null ? null : (items[index]?.id ?? null));
   const wheelTargetRef = (node: HTMLDivElement | null) => {
     if (!node) return;
     node.addEventListener("wheel", onWheel, { passive: false });
@@ -76,8 +78,9 @@ export function TimelineMinimap({
   const pressedOnStripRef = useRef(false);
   const [passThrough, setPassThrough] = useState(false);
 
-  const resolvedActiveIndex =
-    activeIndex !== null && activeIndex < items.length ? activeIndex : null;
+  // Paging older turns prepends rows while the rail can still have keyboard focus.
+  const activeIndex = activeId === null ? -1 : items.findIndex((item) => item.id === activeId);
+  const resolvedActiveIndex = activeIndex < 0 ? null : activeIndex;
   const activeItem = resolveTimelineMinimapPreview(
     resolvedActiveIndex === null ? null : (items[resolvedActiveIndex] ?? null),
   );
@@ -124,10 +127,8 @@ export function TimelineMinimap({
   };
 
   const moveActiveIndex = (delta: number) => {
-    setActiveIndex((current) => {
-      const base = current ?? resolvedCurrentIndex ?? 0;
-      return Math.max(0, Math.min(items.length - 1, base + delta));
-    });
+    const base = resolvedActiveIndex ?? resolvedCurrentIndex ?? 0;
+    setActiveIndex(Math.max(0, Math.min(items.length - 1, base + delta)));
   };
 
   if (items.length < TIMELINE_MINIMAP_MIN_ITEMS) {
@@ -192,7 +193,7 @@ export function TimelineMinimap({
               }
               event.currentTarget.blur();
             }}
-            onFocus={() => setActiveIndex((current) => current ?? resolvedCurrentIndex ?? 0)}
+            onFocus={() => setActiveIndex(resolvedActiveIndex ?? resolvedCurrentIndex ?? 0)}
             // Capture so Escape dismisses the preview before embedded side-chat bubble listeners.
             onKeyDownCapture={(event) => {
               if (event.key !== "Escape" || activeItem === null || event.defaultPrevented) return;

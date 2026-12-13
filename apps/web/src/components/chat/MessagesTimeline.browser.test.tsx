@@ -39,6 +39,7 @@ import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { observeResize } from "~/lib/observeResize";
 import { RevertConfirmHost, openRevertConfirm } from "./ChatOverlayHosts";
 import { MessagesTimeline } from "./MessagesTimeline";
+import { TimelineMinimap } from "./TimelineMinimap";
 import { ScrollToEndButton } from "./TimelineOverlays";
 import { useTimelineFollow } from "./useTimelineFollow";
 import { resolveTimelineIsAtEnd } from "./MessagesTimeline.logic";
@@ -997,6 +998,33 @@ describe("MessagesTimeline work rows", () => {
     await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
     expect(consoleError).not.toHaveBeenCalled();
   });
+});
+
+it("keeps the keyboard-selected message when earlier turns load in the minimap", async () => {
+  const select = vi.fn();
+  const rail = (ids: string[]) => (
+    <TimelineMinimap
+      hasPersistentGutter
+      hitStrip={{ left: 10, width: 42 }}
+      currentIndex={0}
+      atEnd={false}
+      items={ids.map((id, rowIndex) => ({ id, userText: id, assistantText: null, rowIndex }))}
+      stripMap={new Map()}
+      onWheel={() => {}}
+      onSelect={select}
+    />
+  );
+  await using screen = await renderElement(rail(["First", "Second", "Third"]));
+  await act(async () => screen.button(/^Jump to message/).focus());
+  await userEvent.keyboard("{ArrowDown}");
+  await expect
+    .element(screen.getByRole("button", { name: "Jump to message: Second" }))
+    .toBeInTheDocument();
+  await screen.rerender(rail(["Earlier", "First", "Second", "Third"]));
+  await userEvent.keyboard("{Enter}");
+  expect(select).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ id: "Second", rowIndex: 2 }),
+  );
 });
 
 describe("MessagesTimeline messages", () => {
