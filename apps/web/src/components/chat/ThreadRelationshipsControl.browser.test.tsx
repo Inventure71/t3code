@@ -313,7 +313,7 @@ it("opens an idle child beside the thread, and in its place with the modifier", 
   expect(panel().surfaces).toHaveLength(1);
 });
 
-it("keeps live and failed agents in Active and labels the recipient of blocking questions", async () => {
+it("keeps live work and unsettled failures in Active and identifies who should answer", async () => {
   setup();
   const projection = makeThreadProjectionFixture();
   const now = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
@@ -362,7 +362,9 @@ it("keeps live and failed agents in Active and labels the recipient of blocking 
   const coordinator = agent("coordinator", "Finished coordinator", "completed");
   const working = agent("working", "Worktree agent", "running");
   const blocked = agent("blocked", "Waiting on another thread", "running");
+  const settled = agent("settled", "Settled failure", "failed");
   const agents = [
+    { ...settled, shell: { ...settled.shell, settledOverride: "settled", settledAt: now } },
     coordinator,
     { ...working, task: { ...working.task, parentNodeId: coordinator.task.id } },
     { ...blocked, shell: { ...blocked.shell, blockedOnThreadWait: true } },
@@ -467,6 +469,8 @@ it("keeps live and failed agents in Active and labels the recipient of blocking 
     .element(screen.getByRole("button", { name: /Approval card.*Needs approval/ }))
     .toBeVisible();
   await expect.element(screen.getByRole("button", { name: /Failed agent.*Failed/ })).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Settled failure");
+  await expect.element(screen.getByText("1 failed", { exact: true })).toBeInTheDocument();
   await expect
     .element(screen.getByRole("button", { name: /Waiting on another thread.*Blocked/ }))
     .toBeVisible();
@@ -511,6 +515,10 @@ it("keeps live and failed agents in Active and labels the recipient of blocking 
   await expect.element(page.getByText("/worktrees/agent-checkout", { exact: true })).toBeVisible();
 
   await screen.getByRole("button", { name: "All", exact: true }).click();
+  await expect
+    .element(screen.getByRole("button", { name: /Settled failure.*Failed/ }))
+    .toBeVisible();
+  await expect.element(screen.getByText("2 failed", { exact: true })).toBeInTheDocument();
   const completed = screen.getByRole("button", { name: /Finished agent.*Done/ });
   await expect.element(completed).toBeVisible();
   const stoppedOutline = getComputedStyle(completed.element(), "::before");

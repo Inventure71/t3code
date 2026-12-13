@@ -107,6 +107,12 @@ it("ignores archived threads, keeps disconnected work out of live counts and bre
       shell(mac, { delegatedFrom: remote }),
       shell(mini, { delegatedFrom: { ...ref, title: "local" } }),
       { ...root, id: ThreadId.make("archived"), archivedAt: root.createdAt },
+      shell(mac, {
+        id: ThreadId.make("settled"),
+        settledOverride: "settled",
+        blockedOnThreadWait: true,
+        status: "waiting",
+      }),
       {
         ...shell(mac, { id: ThreadId.make("away"), latestRunId: RunId.make("run") }),
         connectionPhase: "offline",

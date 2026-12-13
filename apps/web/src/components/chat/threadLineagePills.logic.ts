@@ -26,6 +26,7 @@ export interface LineagePillRow<T> {
   readonly row: T;
   readonly status: string | null;
   readonly request: LineageHumanRequest | null;
+  readonly historyOnly: boolean;
 }
 
 export interface LineagePillNode<T> extends LineagePillRow<T> {
@@ -100,7 +101,8 @@ export function deriveLineagePills<T>(
     }
 
     const state = lineageAgentState(row.status, row.request);
-    const contextOnly = mode === "active" && (state === "done" || state === "other");
+    const contextOnly =
+      mode === "active" && (row.historyOnly || state === "done" || state === "other");
     if (contextOnly && children.length === 0) return null;
     if (!contextOnly && state !== "queued" && state !== "other") counts[state] += 1;
     return { ...row, children, contextOnly };
@@ -148,6 +150,13 @@ export function childAgentRequest(
   return null;
 }
 
+// Settling a child changes its thread. The parent keeps the original task outcome.
+export function isAgentHistoryOnly(shell: OrchestrationV2ThreadShell | null | undefined) {
+  return (
+    shell?.settledOverride === "settled" || shell?.archivedAt != null || shell?.deletedAt != null
+  );
+}
+
 function lineageThreadKey(threadId: ThreadId) {
   return `thread:${threadId}`;
 }
@@ -165,7 +174,7 @@ export function buildLineageAgentRows(input: {
   remoteRows: ReadonlyArray<RemoteAgentRow>;
   descendants: ReadonlyArray<OrchestrationV2ThreadShell>;
   eligible: ReadonlyArray<OrchestrationV2Subagent>;
-  familyShellById: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell>;
+  childShell: (threadId: ThreadId) => OrchestrationV2ThreadShell | null;
   isHiddenRelation: (threadId: ThreadId) => boolean;
 }): LineagePillRow<AgentPillRow>[] {
   const agentRows: LineagePillRow<AgentPillRow>[] = [];
@@ -221,8 +230,7 @@ export function buildLineageAgentRows(input: {
   const rawByChild = selectLatestSubagentsByChildThread(input.eligible);
   for (const row of childRows) {
     const shell =
-      input.graph.nodes.get(row.threadId)?.thread ??
-      input.familyShellById.get(row.threadId) ??
+      input.childShell(row.threadId) ??
       childInput({ environmentId: input.environmentId, threadId: row.threadId });
     const agent = rawByChild.get(row.threadId);
     const parent = agent === undefined ? undefined : keyByAgentId.get(agent.parentNodeId);
@@ -234,17 +242,20 @@ export function buildLineageAgentRows(input: {
           ? null
           : lineageThreadKey(row.edge.sourceThreadId)),
       row,
+      historyOnly: isAgentHistoryOnly(shell),
       status: childAgentStatus(row.edge.status, shell),
       request: childAgentRequest(shell),
     });
   }
   for (const row of latestRemoteRows.values()) {
+    const shell = childInput(row.remote.remoteChild);
     agentRows.push({
       id: `agent:${row.remote.id}`,
       parentId: keyByAgentId.get(row.remote.parentNodeId) ?? null,
       row,
-      status: childAgentStatus(row.remote.status, childInput(row.remote.remoteChild)),
-      request: childAgentRequest(childInput(row.remote.remoteChild)),
+      historyOnly: isAgentHistoryOnly(shell),
+      status: childAgentStatus(row.remote.status, shell),
+      request: childAgentRequest(shell),
     });
   }
   for (const agent of input.eligible) {
@@ -253,6 +264,7 @@ export function buildLineageAgentRows(input: {
       id: `agent:${agent.id}`,
       parentId: keyByAgentId.get(agent.parentNodeId) ?? null,
       row: { native: agent },
+      historyOnly: false,
       status: agent.status,
       request: null,
     });

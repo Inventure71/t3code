@@ -11,7 +11,7 @@ import {
   type OrchestrationV2TurnItem,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
-import { childAgentRequest } from "./chat/threadLineagePills.logic";
+import { childAgentRequest, isAgentHistoryOnly } from "./chat/threadLineagePills.logic";
 
 type Edge = "delegation" | "launch";
 type State =
@@ -112,7 +112,11 @@ export function collectAgents(
     const parent = origin ? visit(threadKey(origin)) : null;
     visiting.delete(key);
     const state = agentState(shell);
-    const live = state !== "idle" && state !== "failed" && state !== "offline";
+    const live =
+      !isAgentHistoryOnly(shell.source) &&
+      state !== "idle" &&
+      state !== "failed" &&
+      state !== "offline";
     rows.set(key, {
       key,
       ref,

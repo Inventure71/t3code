@@ -814,6 +814,11 @@ export function ThreadRelationshipsPanel(props: {
   const familyShellById = new Map(
     (family.data?.threads ?? []).map((thread) => [thread.id, thread]),
   );
+  // A family read is fresher than an archived snapshot of an omitted child. Live updates win over both.
+  const childShell = (id: ThreadId) => {
+    const thread = graph.nodes.get(id)?.thread;
+    return (liveShellIds.has(id) ? thread : familyShellById.get(id)) ?? thread ?? null;
+  };
   const reopened = useReopenedRemoteTasks(ref);
   const { remoteActive = [], remotePrevious = [] } = groupBy(
     (projection?.subagents ?? [])
@@ -863,7 +868,7 @@ export function ThreadRelationshipsPanel(props: {
         remoteRows: [...remoteActive, ...remotePrevious],
         descendants,
         eligible,
-        familyShellById,
+        childShell,
         isHiddenRelation,
       })
     : [];
@@ -1007,11 +1012,7 @@ export function ThreadRelationshipsPanel(props: {
     const pill = presentation === "agent";
     const related = presentation === "related";
     const node = graph.nodes.get(threadId);
-    // The family read is fresher than an archived snapshot's copy of an omitted child.
-    const childThread =
-      (liveShellIds.has(threadId) ? node?.thread : familyShellById.get(threadId)) ??
-      node?.thread ??
-      null;
+    const childThread = childShell(threadId);
     const isSubagent = edge.kind === "subagent";
     const isMergeTarget = threadId === mergeTargetThreadId;
     const isParent = isParentThreadRelationship(edge, props.threadId);

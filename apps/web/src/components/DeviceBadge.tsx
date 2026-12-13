@@ -122,7 +122,11 @@ export function DeviceBadge({
       {renderLabel ? renderLabel(labelContent) : labelContent}
     </>
   );
-  const triggerClassName = cn("inline-flex min-w-0 items-center gap-1", className);
+  const triggerClassName = cn(
+    "inline-flex min-w-0 items-center gap-1",
+    nickname && !expanded && "min-w-max shrink-0",
+    className,
+  );
   return showTooltip ? (
     <SharedTooltipTrigger render={<span className={triggerClassName} />} label={label}>
       {content}
