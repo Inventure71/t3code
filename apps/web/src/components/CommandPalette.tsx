@@ -1,6 +1,8 @@
-import { FocusIcon, ListChecksIcon } from "lucide-react";
+import { openAgentMap } from "./agentMapStore";
+import { FocusIcon, ListChecksIcon, WaypointsIcon } from "lucide-react";
 import { toggleFocus, nextAttention } from "../customFocus";
 import { isCustomMacFrontend } from "../customMacFrontend";
+import { DeviceBadge } from "./DeviceBadge";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -1448,14 +1450,27 @@ function OpenCommandPaletteDialog(props: {
     kind: "action",
     value,
     searchTerms: [option.label, option.environmentId, option.isPrimary ? "this device" : ""],
-    title: option.label,
+    title: isCustomMacFrontend ? (
+      <DeviceBadge
+        environmentId={option.environmentId}
+        fallbackLabel={option.label}
+        fallbackMachine={option.machine}
+        expanded
+        iconClassName={ITEM_ICON_CLASS}
+      />
+    ) : (
+      option.label
+    ),
+    ...(isCustomMacFrontend ? { searchTitle: option.label } : {}),
     description: option.isConnected
       ? option.isPrimary
         ? gt`This device`
         : option.environmentId
       : option.status,
     disabled: !option.isConnected,
-    icon: <EnvironmentMachineIcon kind={option.machine} className={ITEM_ICON_CLASS} />,
+    icon: isCustomMacFrontend ? undefined : (
+      <EnvironmentMachineIcon kind={option.machine} className={ITEM_ICON_CLASS} />
+    ),
     pin: {
       name: option.label,
       pinned: option.pinned === true,
@@ -2076,6 +2091,14 @@ function OpenCommandPaletteDialog(props: {
   }
 
   if (isCustomMacFrontend) {
+    actionItems.push({
+      kind: "action",
+      value: "action:custom-agent-map",
+      title: gt`Agent map`,
+      searchTerms: ["lineage", "workers", "subagents", "graph"],
+      icon: <WaypointsIcon className={ITEM_ICON_CLASS} />,
+      run: async () => openAgentMap(),
+    });
     actionItems.push({
       kind: "action",
       value: "action:custom-focus",

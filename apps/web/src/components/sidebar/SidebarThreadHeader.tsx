@@ -1,5 +1,7 @@
 import { useGT } from "gt-react";
-import { HistoryIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { isCustomMacFrontend } from "../../customMacFrontend";
+import { openAgentMap } from "../agentMapStore";
+import { WaypointsIcon, HistoryIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -129,6 +131,11 @@ export function SidebarThreadHeader({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center">
+        {isCustomMacFrontend && (
+          <SidebarHeaderIconButton label={gt`Agent map`} onClick={openAgentMap}>
+            <WaypointsIcon />
+          </SidebarHeaderIconButton>
+        )}
         {hasProjects ? projectScope : null}
         <SidebarHeaderIconButton
           label={gt`New thread`}

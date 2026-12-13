@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import {
   sideThreadComposer,
   sideThreadKindOf,
@@ -26,6 +30,7 @@ import {
 import { subagentRequest, threadFamilyRead } from "@t3tools/client-runtime/state/threads";
 import {
   AuthOrchestrationOperateScope,
+  type EnvironmentId,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
   type ScopedThreadRef,
@@ -42,11 +47,14 @@ import {
   ChevronDownIcon,
   GitBranchIcon,
   GitForkIcon,
+  ListIcon,
+  ListTreeIcon,
   SquareIcon,
 } from "lucide-react";
 import { createContext, Fragment, use, useState, type ReactNode } from "react";
 
 import { RelativeTime } from "~/components/RelativeTime";
+import { isCustomMacFrontend } from "~/customMacFrontend";
 import { useSideThreadTrigger } from "~/hooks/useSideThreadTrigger";
 import { openSideThread } from "~/lib/sideChatPane";
 import { cn } from "~/lib/utils";
@@ -57,6 +65,7 @@ import {
   readThreadShell,
   useDescendantSubagentShells,
   useHiddenThreadKeys,
+  useProject,
   useProjects,
   useQuietThreadProjection,
   useQuietThreadShell,
@@ -64,6 +73,7 @@ import {
   useServerConfigs,
 } from "~/state/entities";
 import { useEnvironment, useEnvironmentProviders } from "~/state/environments";
+import { useAgentChildren } from "~/state/customAgents";
 import { useLinkedThreadOpener } from "~/state/linkedThreadView";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { useEnvironmentQuery } from "~/state/query";
@@ -72,6 +82,7 @@ import { threadEnvironment, threadFamilies } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
+import { DeviceBadge } from "../DeviceBadge";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { useOpenThreadFamily } from "../ThreadRouteView";
 import { Button } from "../ui/button";
@@ -79,15 +90,26 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import { ScrollArea } from "../ui/scroll-area";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
+import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import { AgentElapsed } from "./AgentElapsed";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
+import {
+  AgentRowStatus,
+  LineageCheckoutBadge,
+  LineagePillProvider,
+  LineageStatusCounts,
+  LineageWorkspaceDetails,
+} from "./ThreadLineagePills";
 import { phaseElapsed } from "./ThreadLineageWorkflowRow";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import { EnvironmentSubagentAvatar } from "./V2LifecycleRow";
+import { childAgentRequest, childAgentStatus } from "./threadLineagePills.logic";
 import {
+  groupPanelSubagentsByStatus,
   resolvePanelSubagentStopTarget,
+  SUBAGENT_PANEL_STATUS_ORDER,
   toSubagentElapsedInput,
   type PanelSubagentStopTarget,
 } from "./threadSubagentsPanel.logic";
@@ -109,6 +131,8 @@ interface PanelCtxValue {
   readonly projects: ReadonlyArray<ReturnType<typeof useProjects>[number]>;
   readonly providers: ReadonlyArray<ServerProvider> | undefined;
   readonly providersByEnvironment: ReadonlyMap<string, ReadonlyArray<ServerProvider>>;
+  readonly childInputs: ReadonlyMap<string, OrchestrationV2ThreadShell>;
+  readonly descendantShells: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell>;
   readonly openSurfaceIds: ReadonlySet<string>;
   readonly workflowMemberDescendants: ReadonlyMap<
     ThreadId,
@@ -137,6 +161,18 @@ function formatCompactPreview(raw: string | null | undefined): string | null {
     .replace(/[*`#]+/g, "")
     .trim();
   return subagentCardDetail(cleaned.length > 0 ? cleaned : raw);
+}
+
+function recentAssistantMessage(
+  thread: OrchestrationV2ThreadShell | null | undefined,
+  startedAt: DateTime.Utc | null,
+): string | null {
+  const message = thread?.latestVisibleMessage;
+  if (message?.role !== "assistant") return null;
+  return startedAt === null ||
+    DateTime.toEpochMillis(message.updatedAt) >= DateTime.toEpochMillis(startedAt)
+    ? message.text
+    : null;
 }
 
 function focusOpenedPanelThread(parentRef: ScopedThreadRef, childThreadId: ThreadId) {
@@ -221,6 +257,59 @@ function SubagentRowTrailing(props: {
   );
 }
 
+function SubagentRowMetadata(props: {
+  readonly environmentId: EnvironmentId;
+  readonly fallbackLabel?: string | undefined;
+  readonly thread?: OrchestrationV2ThreadShell | null | undefined;
+  readonly projectRoot?: string | undefined;
+  readonly model?: string | null | undefined;
+}) {
+  return (
+    <>
+      <DeviceBadge
+        environmentId={props.environmentId}
+        fallbackLabel={props.fallbackLabel}
+        className="max-w-2/5"
+        showTooltip={false}
+      />
+      {props.thread?.worktreePath || props.projectRoot ? (
+        <span className="flex min-w-0 max-w-2/5">
+          <LineageCheckoutBadge
+            worktreePath={props.thread?.worktreePath}
+            projectRoot={props.projectRoot}
+          />
+        </span>
+      ) : null}
+      {props.thread?.branch ? (
+        <span className="inline-flex min-w-0 max-w-1/3 items-center gap-0.5">
+          <GitBranchIcon aria-hidden className="size-3 shrink-0" />
+          <span className="truncate">{props.thread.branch}</span>
+        </span>
+      ) : null}
+      {props.model ? <span className="truncate">{props.model}</span> : null}
+    </>
+  );
+}
+
+function SubagentActivity({
+  preview,
+  failed,
+}: {
+  readonly preview: string;
+  readonly failed: boolean;
+}) {
+  return (
+    <span
+      className={cn(
+        "mt-0.5 block truncate text-2xs",
+        failed ? "text-destructive" : "text-muted-foreground",
+      )}
+    >
+      {preview}
+    </span>
+  );
+}
+
 function SubagentRowLayout(props: {
   readonly rowId?: string;
   readonly depth: number;
@@ -230,6 +319,7 @@ function SubagentRowLayout(props: {
   readonly titleBadge?: ReactNode;
   readonly trailing?: ReactNode;
   readonly meta?: ReactNode;
+  readonly activity?: ReactNode;
   readonly updatedAt?: string | null;
   readonly tooltip?: ReactNode;
   readonly triggerProps?: Record<string, unknown> | null;
@@ -238,11 +328,14 @@ function SubagentRowLayout(props: {
 }) {
   const clampedDepth = Math.min(props.depth, 3);
   const hasActions = Boolean(props.actions);
+  const indent = isCustomMacFrontend ? 0.625 : 1.25;
+  const triggerClass = cn(TRIGGER_CLASS, isCustomMacFrontend && "self-stretch");
   const body = (
     <>
-      {props.avatar}
+      {isCustomMacFrontend ? null : props.avatar}
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1.5">
+          {isCustomMacFrontend ? props.avatar : null}
           <span className="min-w-0 truncate text-sm font-medium text-foreground">
             {props.title}
           </span>
@@ -250,18 +343,24 @@ function SubagentRowLayout(props: {
           {props.trailing ? (
             <span
               className={cn(
-                "ml-auto flex shrink-0 items-center gap-1 text-2xs tabular-nums",
-                hasActions && HOVER_HIDE_CLASS,
+                "flex items-center gap-1 text-2xs tabular-nums",
+                isCustomMacFrontend ? "ms-auto min-w-0 max-w-3/5" : "ml-auto shrink-0",
+                !isCustomMacFrontend && hasActions && HOVER_HIDE_CLASS,
               )}
             >
               {props.trailing}
             </span>
           ) : null}
         </span>
-        {props.meta || props.updatedAt ? (
-          <span className="flex min-w-0 items-center gap-1.5 overflow-hidden text-2xs text-muted-foreground">
+        {props.meta || (!isCustomMacFrontend && props.updatedAt) ? (
+          <span
+            className={cn(
+              "flex min-w-0 items-center gap-x-1.5 overflow-hidden text-2xs text-muted-foreground",
+              isCustomMacFrontend && "mt-0.5 flex-wrap gap-y-0.5 empty:hidden",
+            )}
+          >
             {props.meta}
-            {props.updatedAt ? (
+            {!isCustomMacFrontend && props.updatedAt ? (
               <span
                 className={cn(
                   "ml-auto shrink-0 whitespace-nowrap tabular-nums",
@@ -273,14 +372,18 @@ function SubagentRowLayout(props: {
             ) : null}
           </span>
         ) : null}
+        {props.activity}
       </span>
     </>
   );
   return (
     <div
       data-subagent-panel-row={props.rowId}
-      className={ROW_CLASS}
-      style={{ paddingLeft: `${0.5 + clampedDepth * 1.25}rem` }}
+      className={cn(ROW_CLASS, isCustomMacFrontend && "gap-1")}
+      style={{
+        [isCustomMacFrontend ? "paddingInlineStart" : "paddingLeft"]:
+          `${0.5 + clampedDepth * indent}rem`,
+      }}
     >
       {props.rail ? (
         <span aria-hidden className="-ml-2 h-7 w-px shrink-0 bg-border/70" />
@@ -288,7 +391,9 @@ function SubagentRowLayout(props: {
         <span
           aria-hidden
           className="pointer-events-none absolute top-0 h-1/2 w-2 rounded-bl-sm border-b border-l border-border/70"
-          style={{ left: `${1.25 + (clampedDepth - 1) * 1.25}rem` }}
+          style={{
+            [isCustomMacFrontend ? "insetInlineStart" : "left"]: `${clampedDepth * indent}rem`,
+          }}
         />
       ) : null}
       {props.tooltip ? (
@@ -297,7 +402,7 @@ function SubagentRowLayout(props: {
             delay={300}
             render={
               props.triggerProps ? (
-                <button type="button" {...props.triggerProps} className={TRIGGER_CLASS} />
+                <button type="button" {...props.triggerProps} className={triggerClass} />
               ) : (
                 <div className="flex min-w-0 flex-1 items-center gap-2.5 text-left" />
               )
@@ -308,7 +413,7 @@ function SubagentRowLayout(props: {
           {props.tooltip}
         </Tooltip>
       ) : props.triggerProps ? (
-        <button type="button" {...props.triggerProps} className={TRIGGER_CLASS}>
+        <button type="button" {...props.triggerProps} className={triggerClass}>
           {body}
         </button>
       ) : (
@@ -318,15 +423,21 @@ function SubagentRowLayout(props: {
       {props.actions ? (
         <span
           className={cn(
-            "absolute top-1/2 flex -translate-y-1/2 items-center gap-0.5 rounded-r-md bg-background py-0.5 pr-0.5 pl-4",
-            props.endAccessory ? "right-9" : "right-1",
-            "[mask-image:linear-gradient(to_right,transparent,black_1rem)]",
+            isCustomMacFrontend
+              ? "flex shrink-0 items-center gap-0.5"
+              : cn(
+                  "absolute top-1/2 flex -translate-y-1/2 items-center gap-0.5 rounded-r-md bg-background py-0.5 pr-0.5 pl-4",
+                  props.endAccessory ? "right-9" : "right-1",
+                  "[mask-image:linear-gradient(to_right,transparent,black_1rem)]",
+                ),
             "pointer-events-none opacity-0 group-hover/subagent-row:pointer-events-auto group-hover/subagent-row:opacity-100",
             "has-[[data-subagent-action]:focus-visible]:pointer-events-auto has-[[data-subagent-action]:focus-visible]:opacity-100",
             "pointer-coarse:pointer-events-auto pointer-coarse:opacity-100",
           )}
         >
-          <span aria-hidden className="absolute inset-0 bg-accent/60" />
+          {isCustomMacFrontend ? null : (
+            <span aria-hidden className="absolute inset-0 bg-accent/60" />
+          )}
           {props.actions}
         </span>
       ) : null}
@@ -336,6 +447,7 @@ function SubagentRowLayout(props: {
 
 function RemoteSubagentRow(props: {
   readonly row: ThreadSubagentOverviewRow;
+  readonly depth: number;
   readonly subagent: OrchestrationV2Subagent & {
     readonly remoteChild: NonNullable<OrchestrationV2Subagent["remoteChild"]>;
   };
@@ -347,6 +459,12 @@ function RemoteSubagentRow(props: {
   const { remoteChild } = subagent;
   const childRef = scopeThreadRef(remoteChild.environmentId, remoteChild.threadId);
   const childShell = useQuietThreadShell(childRef);
+  const childThread = childShell?.source;
+  const childProject = useProject(
+    isCustomMacFrontend && childThread
+      ? scopeProjectRef(remoteChild.environmentId, childThread.projectId)
+      : null,
+  );
   const connected = useEnvironment(remoteChild.environmentId)?.connection.phase === "connected";
   const titles = useEnvironmentQuery(
     connected && childShell === null
@@ -363,42 +481,76 @@ function RemoteSubagentRow(props: {
       gt`Subagent`,
   );
   const opener = useLinkedThreadOpener(ctx.threadRef, remoteChild, title);
+  const providerId = isCustomMacFrontend
+    ? (childThread?.modelSelection.instanceId ?? subagent.providerInstanceId)
+    : subagent.providerInstanceId;
   const provider = ctx.providersByEnvironment
     .get(remoteChild.environmentId)
-    ?.find((entry) => entry.instanceId === subagent.providerInstanceId);
-  const preview = formatCompactPreview(subagentDetailPreview(subagent));
+    ?.find((entry) => entry.instanceId === providerId);
+  const preview = formatCompactPreview(
+    subagentDetailPreview(subagent) ??
+      (isCustomMacFrontend ? recentAssistantMessage(childThread, row.startedAt) : null),
+  );
+  const model = isCustomMacFrontend
+    ? (subagent.executedModel ??
+      childThread?.modelSelection.model ??
+      subagent.model ??
+      subagent.modelSelection?.model ??
+      null)
+    : null;
+  const timing = toSubagentElapsedInput(row);
+  const request = childAgentRequest(childThread ?? ctx.childInputs.get(scopedThreadKey(childRef)));
 
   return (
     <li className="list-none">
       <SubagentRowLayout
         rowId={row.key}
-        depth={row.depth}
+        depth={props.depth}
         avatar={
-          <EnvironmentSubagentAvatar
-            environmentId={ctx.threadRef.environmentId}
-            providerInstanceId={subagent.providerInstanceId}
-            driver={provider?.driver}
-            remote={remoteChild}
-            status={row.status}
-          />
+          isCustomMacFrontend ? (
+            <LineagePillProvider driver={provider?.driver ?? subagent.driver} provider={provider} />
+          ) : (
+            <EnvironmentSubagentAvatar
+              environmentId={ctx.threadRef.environmentId}
+              providerInstanceId={subagent.providerInstanceId}
+              driver={provider?.driver}
+              remote={remoteChild}
+              status={row.status}
+            />
+          )
         }
         title={title}
         titleBadge={
-          <span className="shrink-0 text-2xs text-muted-foreground">
-            <T>
-              on <Var>{remoteChild.label}</Var>
-            </T>
-          </span>
+          isCustomMacFrontend ? null : (
+            <span className="shrink-0 text-2xs text-muted-foreground">
+              <T>
+                on <Var>{remoteChild.label}</Var>
+              </T>
+            </span>
+          )
         }
         trailing={
-          <SubagentRowTrailing
-            status={row.status}
-            active={row.active}
-            timing={toSubagentElapsedInput(row)}
-          />
+          isCustomMacFrontend ? (
+            <AgentRowStatus
+              status={childAgentStatus(row.status, childThread)}
+              request={request}
+              timing={timing}
+              threadRef={childRef}
+            />
+          ) : (
+            <SubagentRowTrailing status={row.status} active={row.active} timing={timing} />
+          )
         }
         meta={
-          preview ? (
+          isCustomMacFrontend ? (
+            <SubagentRowMetadata
+              environmentId={remoteChild.environmentId}
+              fallbackLabel={remoteChild.label}
+              thread={childThread}
+              projectRoot={childProject?.workspaceRoot}
+              model={model ? resolveSubagentMetadata({ model, provider }).modelLabel : null}
+            />
+          ) : preview ? (
             <span
               className={cn(
                 "min-w-0 flex-1 truncate",
@@ -407,6 +559,11 @@ function RemoteSubagentRow(props: {
             >
               {preview}
             </span>
+          ) : null
+        }
+        activity={
+          isCustomMacFrontend && preview ? (
+            <SubagentActivity preview={preview} failed={row.status === "failed"} />
           ) : null
         }
         updatedAt={!row.active && row.updatedAt ? DateTime.formatIso(row.updatedAt) : null}
@@ -419,6 +576,17 @@ function RemoteSubagentRow(props: {
                 ? gt`Read the thread on ${{ label: remoteChild.label }}`
                 : gt`Open on ${{ label: remoteChild.label }}`}
             </span>
+            {isCustomMacFrontend ? (
+              <>
+                <LineageWorkspaceDetails
+                  environmentId={remoteChild.environmentId}
+                  fallbackLabel={remoteChild.label}
+                  thread={childThread}
+                  projectRoot={childProject?.workspaceRoot}
+                />
+                {preview ? <p className="line-clamp-3">{preview}</p> : null}
+              </>
+            ) : null}
           </TooltipPopup>
         }
       />
@@ -444,7 +612,11 @@ function SubagentRowItem(props: {
 
   if (subagent?.remoteChild !== undefined) {
     return (
-      <RemoteSubagentRow row={row} subagent={{ ...subagent, remoteChild: subagent.remoteChild }} />
+      <RemoteSubagentRow
+        row={row}
+        depth={depth}
+        subagent={{ ...subagent, remoteChild: subagent.remoteChild }}
+      />
     );
   }
 
@@ -474,7 +646,18 @@ function SubagentRowItem(props: {
     },
     m,
   );
-  const modelLabel = metadata.modelSlug !== null ? metadata.modelLabel : null;
+  const reportedModel =
+    subagent?.executedModel ??
+    (subagent?.origin === "provider_native"
+      ? (subagent.model ?? subagent.modelSelection?.model)
+      : (childShell?.modelSelection.model ?? subagent?.model ?? subagent?.modelSelection?.model));
+  const modelLabel = isCustomMacFrontend
+    ? reportedModel
+      ? resolveSubagentMetadata({ model: reportedModel, provider }, m).modelLabel
+      : null
+    : metadata.modelSlug !== null
+      ? metadata.modelLabel
+      : null;
   const branchLabel =
     childShell?.branch && childShell.branch !== ctx.currentThread?.branch
       ? childShell.branch
@@ -487,11 +670,14 @@ function SubagentRowItem(props: {
       : attentionKind === "user_input"
         ? gt`Needs input`
         : null;
+  const request = isCustomMacFrontend ? childAgentRequest(childShell) : null;
   const preview = formatCompactPreview(
     (subagent ? subagentDetailPreview(subagent) : null) ??
-      (childShell?.latestVisibleMessage?.role === "assistant"
-        ? childShell.latestVisibleMessage.text
-        : null),
+      (isCustomMacFrontend
+        ? recentAssistantMessage(childShell, row.startedAt)
+        : childShell?.latestVisibleMessage?.role === "assistant"
+          ? childShell.latestVisibleMessage.text
+          : null),
   );
   const timing = toSubagentElapsedInput(row);
   const hasElapsed = deriveSubagentElapsedMs(timing, 0) !== null;
@@ -519,11 +705,18 @@ function SubagentRowItem(props: {
       {members.map((member) => {
         const memberThreadId = member.childThreadId as ThreadId | null;
         const memberFailed = member.status === "failed";
-        const detail = subagentCardDetail(
-          isTerminalSubagentStatus(member.status)
-            ? (member.error ?? member.result ?? member.progress)
-            : member.progress,
-        );
+        const detail = isTerminalSubagentStatus(member.status)
+          ? (member.error ?? member.result ?? member.progress)
+          : member.progress;
+        const memberShell =
+          memberThreadId !== null ? ctx.descendantShells.get(memberThreadId) : undefined;
+        const memberProject = ctx.projects.find((project) => project.id === memberShell?.projectId);
+        const memberProvider =
+          ctx.providers?.find((entry) => entry.instanceId === memberShell?.providerInstanceId) ??
+          provider;
+        const activity = isCustomMacFrontend
+          ? formatCompactPreview(detail ?? member.recentActivity.at(-1)?.summary)
+          : subagentCardDetail(detail);
         const descendants =
           memberThreadId !== null ? (ctx.workflowMemberDescendants.get(memberThreadId) ?? []) : [];
         return (
@@ -533,7 +726,12 @@ function SubagentRowItem(props: {
                 depth={depth + 1}
                 rail
                 avatar={
-                  providerInstanceId ? (
+                  isCustomMacFrontend ? (
+                    <LineagePillProvider
+                      driver={memberProvider?.driver ?? driver}
+                      provider={memberProvider}
+                    />
+                  ) : providerInstanceId ? (
                     <EnvironmentSubagentAvatar
                       environmentId={ctx.threadRef.environmentId}
                       providerInstanceId={providerInstanceId}
@@ -545,24 +743,56 @@ function SubagentRowItem(props: {
                 title={member.title}
                 titleBadge={openDot(memberThreadId)}
                 trailing={
-                  <span className={memberFailed ? "text-destructive" : "text-muted-foreground"}>
-                    {member.startedAt ? (
-                      <AgentElapsed agent={member} compact />
-                    ) : (
-                      threadRelationshipStatusLabel(member.status, m)
-                    )}
-                  </span>
+                  isCustomMacFrontend ? (
+                    <AgentRowStatus
+                      status={childAgentStatus(member.status, memberShell)}
+                      request={childAgentRequest(memberShell)}
+                      threadRef={
+                        memberThreadId
+                          ? scopeThreadRef(ctx.threadRef.environmentId, memberThreadId)
+                          : null
+                      }
+                      timing={member}
+                    />
+                  ) : (
+                    <span className={memberFailed ? "text-destructive" : "text-muted-foreground"}>
+                      {member.startedAt ? (
+                        <AgentElapsed agent={member} compact />
+                      ) : (
+                        threadRelationshipStatusLabel(member.status, m)
+                      )}
+                    </span>
+                  )
                 }
                 meta={
-                  detail ? (
+                  isCustomMacFrontend ? (
+                    <SubagentRowMetadata
+                      environmentId={ctx.threadRef.environmentId}
+                      thread={memberShell}
+                      projectRoot={memberProject?.workspaceRoot}
+                      model={
+                        member.model
+                          ? resolveSubagentMetadata(
+                              { model: member.model, provider: memberProvider },
+                              m,
+                            ).modelLabel
+                          : null
+                      }
+                    />
+                  ) : activity ? (
                     <span
                       className={cn(
                         "min-w-0 flex-1 truncate",
                         memberFailed ? "text-destructive/90" : "text-muted-foreground/85",
                       )}
                     >
-                      {detail}
+                      {activity}
                     </span>
+                  ) : null
+                }
+                activity={
+                  isCustomMacFrontend && activity ? (
+                    <SubagentActivity preview={activity} failed={memberFailed} />
                   ) : null
                 }
                 triggerProps={openTrigger(memberThreadId)}
@@ -609,7 +839,9 @@ function SubagentRowItem(props: {
         rowId={childThreadId ?? row.key}
         depth={depth}
         avatar={
-          providerInstanceId ? (
+          isCustomMacFrontend ? (
+            <LineagePillProvider driver={driver} provider={provider} />
+          ) : providerInstanceId ? (
             <EnvironmentSubagentAvatar
               environmentId={ctx.threadRef.environmentId}
               providerInstanceId={providerInstanceId}
@@ -631,7 +863,7 @@ function SubagentRowItem(props: {
         titleBadge={
           <>
             {openDot(childThreadId)}
-            {row.childCount > 0 ? (
+            {!isCustomMacFrontend && row.childCount > 0 ? (
               <span className="inline-flex shrink-0 items-center gap-0.5 text-2xs text-muted-foreground">
                 <GitForkIcon aria-hidden className="size-3" />
                 <span className="tabular-nums">{row.childCount}</span>
@@ -640,15 +872,33 @@ function SubagentRowItem(props: {
           </>
         }
         trailing={
-          <SubagentRowTrailing
-            status={status}
-            active={active}
-            attention={attention}
-            timing={timing}
-          />
+          isCustomMacFrontend ? (
+            <AgentRowStatus
+              status={childAgentStatus(status, childShell)}
+              request={request}
+              timing={timing}
+              threadRef={
+                childThreadId ? scopeThreadRef(ctx.threadRef.environmentId, childThreadId) : null
+              }
+            />
+          ) : (
+            <SubagentRowTrailing
+              status={status}
+              active={active}
+              attention={attention}
+              timing={timing}
+            />
+          )
         }
         meta={
-          modelLabel || branchLabel || preview ? (
+          isCustomMacFrontend ? (
+            <SubagentRowMetadata
+              environmentId={ctx.threadRef.environmentId}
+              thread={childShell}
+              projectRoot={childProject?.workspaceRoot}
+              model={modelLabel}
+            />
+          ) : modelLabel || branchLabel || preview ? (
             <>
               {modelLabel ? <span className="shrink-0">{modelLabel}</span> : null}
               {branchLabel ? (
@@ -670,6 +920,11 @@ function SubagentRowItem(props: {
             </>
           ) : null
         }
+        activity={
+          isCustomMacFrontend && preview ? (
+            <SubagentActivity preview={preview} failed={failed} />
+          ) : null
+        }
         updatedAt={!active && row.updatedAt ? DateTime.formatIso(row.updatedAt) : null}
         triggerProps={openTrigger(childThreadId)}
         tooltip={
@@ -677,7 +932,7 @@ function SubagentRowItem(props: {
             <ThreadHoverCardPopup side="left">
               <SubagentTooltipContent
                 title={title}
-                model={subagent.model ?? null}
+                model={isCustomMacFrontend ? (reportedModel ?? null) : (subagent.model ?? null)}
                 providerInstanceId={providerInstanceId}
                 origin={subagent.origin}
                 modelSelection={childSelection}
@@ -692,6 +947,15 @@ function SubagentRowItem(props: {
                 childThread={childShell ?? undefined}
                 parentProject={ctx.currentProject}
                 childProject={childProject}
+                workspaceDetails={
+                  isCustomMacFrontend ? (
+                    <LineageWorkspaceDetails
+                      environmentId={ctx.threadRef.environmentId}
+                      thread={childShell ?? undefined}
+                      projectRoot={childProject?.workspaceRoot}
+                    />
+                  ) : undefined
+                }
               />
             </ThreadHoverCardPopup>
           ) : (
@@ -767,7 +1031,8 @@ function SubagentRowItem(props: {
       {workflowGroup !== null && workflowExpanded && providerInstanceId ? (
         <div className="flex flex-col">
           {phases.map((phase) => {
-            const isOpen = phaseOpen.get(phase.index) ?? phase.state === "running";
+            const isOpen =
+              phaseOpen.get(phase.index) ?? (isCustomMacFrontend || phase.state === "running");
             return (
               <div key={phase.index} className="flex flex-col">
                 <button
@@ -776,7 +1041,9 @@ function SubagentRowItem(props: {
                   onClick={() =>
                     setPhaseOpen((current) => new Map(current).set(phase.index, !isOpen))
                   }
-                  style={{ paddingLeft: `${0.5 + Math.min(depth + 1, 3) * 1.25}rem` }}
+                  style={{
+                    paddingLeft: `${0.5 + Math.min(depth + 1, 3) * (isCustomMacFrontend ? 0.625 : 1.25)}rem`,
+                  }}
                   className="flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md pr-2 text-left text-2xs font-medium text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 >
                   <span aria-hidden className="-ml-2 h-5 w-px shrink-0 bg-border/70" />
@@ -824,6 +1091,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   const projection = useQuietThreadProjection(threadRef)?.projection ?? null;
   const currentShell = useQuietThreadShell(threadRef);
   const descendantShells = useDescendantSubagentShells(threadRef);
+  const pendingChildInputs = useAgentChildren(isCustomMacFrontend ? threadRef : null);
   const providersByEnvironment = useEnvironmentProviders();
   const hiddenKeys = useHiddenThreadKeys();
   const allProjects = useProjects();
@@ -838,8 +1106,18 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     orchestrationEnvironment.stopWorkflow.permissionAtom(environmentId),
   );
   const [stoppingId, setStoppingId] = useState<string | null>(null);
+  const [panelView, setPanelView] = useState<"tree" | "status">("tree");
 
   const currentThread = projection?.thread ?? currentShell?.source ?? null;
+  const childInputs = new Map(
+    pendingChildInputs.map(
+      (child) =>
+        [
+          scopedThreadKey({ environmentId: child.environmentId, threadId: child.id }),
+          child.source,
+        ] as const,
+    ),
+  );
   const overview = deriveThreadSubagentsOverview({
     currentThreadId: threadId,
     projection,
@@ -850,6 +1128,27 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   });
 
   const projects = allProjects.filter((project) => project.environmentId === environmentId);
+  const groupedRows = isCustomMacFrontend
+    ? groupPanelSubagentsByStatus(overview.rows, childInputs)
+    : null;
+  const workflowDescendantGroups = isCustomMacFrontend
+    ? groupPanelSubagentsByStatus(
+        [...overview.workflowMemberDescendants.values()].flat(),
+        childInputs,
+      )
+    : null;
+  const countState = (state: (typeof SUBAGENT_PANEL_STATUS_ORDER)[number]) =>
+    (groupedRows?.get(state)?.length ?? 0) + (workflowDescendantGroups?.get(state)?.length ?? 0);
+  const statusLabels = {
+    running: threadRelationshipStatusLabel("running", m),
+    waiting: threadRelationshipStatusLabel("waiting", m),
+    blocked: gt({ context: "agent status" })`Blocked`,
+    attention: gt`Needs attention`,
+    queued: threadRelationshipStatusLabel("pending", m),
+    failed: threadRelationshipStatusLabel("failed", m),
+    done: threadRelationshipStatusLabel("completed", m),
+    other: gt({ context: "other agent statuses" })`Other`,
+  };
   const openInMain = (targetThreadId: ThreadId) => {
     if (targetThreadId === threadId) return;
     void navigate({
@@ -925,6 +1224,10 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
           projects,
           providers: providersByEnvironment.get(environmentId),
           providersByEnvironment,
+          childInputs,
+          descendantShells: new Map(
+            isCustomMacFrontend ? descendantShells.map((shell) => [shell.id, shell]) : [],
+          ),
           openSurfaceIds: new Set(openSurfaces.map((surface) => surface.id)),
           workflowMemberDescendants: overview.workflowMemberDescendants,
           stoppingId,
@@ -948,13 +1251,58 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         }}
       >
         <div data-testid="thread-subagents-panel" className="flex h-full min-h-0 flex-col">
+          {isCustomMacFrontend ? (
+            <div className="flex justify-end border-b border-border/60 px-2.5 py-1">
+              <ToggleGroup
+                aria-label={gt`Subagent view`}
+                size="segmented-tight"
+                variant="default"
+                value={[panelView]}
+                onValueChange={(values) => {
+                  const next = values[0];
+                  if (next === "tree" || next === "status") setPanelView(next);
+                }}
+              >
+                <ToggleGroupItem value="tree" variant="underline">
+                  <ListTreeIcon aria-hidden className="size-3" />
+                  <T>Tree</T>
+                </ToggleGroupItem>
+                <ToggleGroupItem value="status" variant="underline">
+                  <ListIcon aria-hidden className="size-3" />
+                  <T>Status</T>
+                </ToggleGroupItem>
+              </ToggleGroup>
+            </div>
+          ) : null}
           <ScrollArea scrollFade className="min-h-0 flex-1">
             <div className="flex flex-col p-1.5">
-              <ul aria-label={gt`Subagents`} className="m-0 flex list-none flex-col p-0">
-                {overview.rows.map((row) => (
-                  <SubagentRowItem key={row.key} row={row} />
-                ))}
-              </ul>
+              {groupedRows && panelView === "status" ? (
+                SUBAGENT_PANEL_STATUS_ORDER.map((state) => {
+                  const rows = groupedRows.get(state);
+                  if (!rows) return null;
+                  return (
+                    <section key={state} className="mb-1 last:mb-0">
+                      <h3 className="px-2 py-1 text-2xs font-medium text-muted-foreground">
+                        {statusLabels[state]}
+                      </h3>
+                      <ul
+                        aria-label={statusLabels[state]}
+                        className="m-0 flex list-none flex-col p-0"
+                      >
+                        {rows.map((row) => (
+                          <SubagentRowItem key={row.key} row={row} depthOverride={0} />
+                        ))}
+                      </ul>
+                    </section>
+                  );
+                })
+              ) : (
+                <ul aria-label={gt`Subagents`} className="m-0 flex list-none flex-col p-0">
+                  {overview.rows.map((row) => (
+                    <SubagentRowItem key={row.key} row={row} />
+                  ))}
+                </ul>
+              )}
               {familyReadState === "failed" ? (
                 <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/60 px-2 pt-2 text-xs text-muted-foreground">
                   <span className="min-w-0 truncate">
@@ -973,9 +1321,22 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
           </ScrollArea>
 
           <footer className="flex items-center justify-between border-t border-border/60 px-2.5 py-1.5 text-2xs text-muted-foreground">
+            {isCustomMacFrontend ? (
+              <LineageStatusCounts
+                running={countState("running")}
+                waiting={countState("waiting") + countState("blocked")}
+                attention={countState("attention")}
+                failed={countState("failed")}
+                done={countState("done")}
+              />
+            ) : null}
             <span className="min-w-0 truncate tabular-nums">
-              {summarizeSubagentStatuses(overview.statuses, m)}
-              {" · "}
+              {isCustomMacFrontend ? null : (
+                <>
+                  {summarizeSubagentStatuses(overview.statuses, m)}
+                  {" · "}
+                </>
+              )}
               {gt`${plural(
                 { count: overview.totalCount },
                 {

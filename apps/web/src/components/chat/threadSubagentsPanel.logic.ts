@@ -1,4 +1,5 @@
 import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { RuntimeSubagent } from "@t3tools/client-runtime/state/subagentRuntime";
 import {
   isSubagentShellActive,
@@ -6,6 +7,7 @@ import {
   resolveShellReconciledSubagentTiming,
   type OverviewSubagentStopTarget,
   type SubagentShellTimingSource,
+  type ThreadSubagentOverviewRow,
 } from "@t3tools/client-runtime/state/thread-subagents";
 import { resolveActiveThreadRun } from "@t3tools/client-runtime/state/thread-workflows";
 import {
@@ -18,8 +20,42 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import { childAgentRequest, childAgentStatus, lineageAgentState } from "./threadLineagePills.logic";
 
 export type PanelSubagentStopTarget = OverviewSubagentStopTarget;
+
+export const SUBAGENT_PANEL_STATUS_ORDER = [
+  "running",
+  "waiting",
+  "blocked",
+  "attention",
+  "queued",
+  "failed",
+  "done",
+  "other",
+] as const;
+
+export function groupPanelSubagentsByStatus(
+  rows: ReadonlyArray<ThreadSubagentOverviewRow>,
+  childInputs: ReadonlyMap<string, OrchestrationV2ThreadShell>,
+) {
+  const grouped = new Map<
+    (typeof SUBAGENT_PANEL_STATUS_ORDER)[number],
+    ThreadSubagentOverviewRow[]
+  >();
+  for (const row of rows) {
+    const remote = row.subagent?.remoteChild;
+    const shell = remote ? childInputs.get(scopedThreadKey(remote)) : row.childShell;
+    const request = childAgentRequest(shell);
+    const status = childAgentStatus(row.status, shell);
+    const state =
+      status === "blocked" && request === null ? "blocked" : lineageAgentState(status, request);
+    const entries = grouped.get(state);
+    if (entries) entries.push(row);
+    else grouped.set(state, [row]);
+  }
+  return grouped;
+}
 
 export function toSubagentElapsedInput(input: {
   readonly status: OrchestrationV2TurnItemStatus;

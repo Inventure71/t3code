@@ -1,18 +1,21 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { normalizeSubagentStatus } from "@t3tools/client-runtime/state/thread-subagents";
 import {
   selectLatestSubagentsByChildThread,
   type ThreadRelationshipGraph,
   type ThreadRelationshipWalkRow,
 } from "@t3tools/client-runtime/state/thread-relationships";
 import { subagentRequest } from "@t3tools/client-runtime/state/threads";
-import type {
-  OrchestrationV2RemoteTaskChild,
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadShell,
-  ThreadId,
-  EnvironmentId,
-  ScopedThreadRef,
+import {
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2RemoteTaskChild,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadShell,
+  type ThreadId,
+  type EnvironmentId,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
+import { backgroundWorkNeedsUserAction } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 
 export type LineagePillMode = "active" | "all";
@@ -30,27 +33,44 @@ export interface LineagePillNode<T> extends LineagePillRow<T> {
   readonly contextOnly: boolean;
 }
 
-export type LineageHumanRequest = "approval" | "input";
-const runningStatuses = new Set([
-  "pending",
-  "preparing",
-  "queued",
-  "starting",
-  "running",
-  "in_progress",
-  "waiting",
-  "blocked",
-]);
-export function isLineageRunning(status: string | null) {
-  return status !== null && runningStatuses.has(status);
+export type LineageHumanRequest = "approval" | "input" | "parent";
+
+export function childAgentStatus(
+  status: string | null,
+  thread: OrchestrationV2ThreadShell | null | undefined,
+) {
+  return thread?.blockedOnThreadWait && isOrchestrationV2WorkActive(normalizeSubagentStatus(status))
+    ? "blocked"
+    : status;
 }
+
+export function lineageAgentState(status: string | null, request: LineageHumanRequest | null) {
+  if (request === "approval" || request === "input") return "attention";
+  if (request === "parent") return "waiting";
+  switch (normalizeSubagentStatus(status)) {
+    case "pending":
+      return "queued";
+    case "running":
+      return "running";
+    case "waiting":
+      return "waiting";
+    case "completed":
+      return "done";
+    case "failed":
+      return "failed";
+    default:
+      return "other";
+  }
+}
+
+type LineageCounts = Record<"running" | "waiting" | "attention" | "failed" | "done", number>;
 
 export function deriveLineagePills<T>(
   rows: ReadonlyArray<LineagePillRow<T>>,
   mode: LineagePillMode,
 ): {
   readonly roots: ReadonlyArray<LineagePillNode<T>>;
-  readonly counts: { readonly running: number; readonly attention: number; readonly done: number };
+  readonly counts: LineageCounts;
 } {
   const rowsById = new Map<string, LineagePillRow<T>>();
   for (const row of rows) {
@@ -68,7 +88,7 @@ export function deriveLineagePills<T>(
   }
 
   const visited = new Set<string>();
-  const counts = { running: 0, attention: 0, done: 0 };
+  const counts = { running: 0, waiting: 0, attention: 0, failed: 0, done: 0 };
   const visit = (row: LineagePillRow<T>): LineagePillNode<T> | null => {
     if (visited.has(row.id)) return null;
     visited.add(row.id);
@@ -79,12 +99,10 @@ export function deriveLineagePills<T>(
       if (node) children.push(node);
     }
 
-    const active = isLineageRunning(row.status);
-    const contextOnly = mode === "active" && !active && row.request === null;
+    const state = lineageAgentState(row.status, row.request);
+    const contextOnly = mode === "active" && (state === "done" || state === "other");
     if (contextOnly && children.length === 0) return null;
-    if (row.request !== null) counts.attention += 1;
-    else if (active) counts.running += 1;
-    else if (!contextOnly && row.status === "completed") counts.done += 1;
+    if (!contextOnly && state !== "queued" && state !== "other") counts[state] += 1;
     return { ...row, children, contextOnly };
   };
 
@@ -110,18 +128,24 @@ export type AgentPillRow =
   | RemoteAgentRow
   | { readonly native: OrchestrationV2Subagent };
 
-function childHumanRequest(
+export function childAgentRequest(
   thread: OrchestrationV2ThreadShell | null | undefined,
 ): LineageHumanRequest | null {
   if (!thread) return null;
   const request = subagentRequest(thread);
-  if (request === "approval" && thread.pendingRuntimeRequest?.kind !== "dynamic_tool_call") {
+  const pending = thread.pendingRuntimeRequest;
+  if (request === "approval" && pending?.kind !== "dynamic_tool_call") {
     return "approval";
   }
-  return request === "user_input" &&
-    (thread.pendingRuntimeRequest == null || thread.pendingRuntimeRequest.userOnly === true)
-    ? "input"
-    : null;
+  if (request === "user_input") {
+    if (
+      (pending?.kind === "user_input" && pending.userOnly === true) ||
+      backgroundWorkNeedsUserAction(thread.pendingBackgroundTasks ?? [])
+    )
+      return "input";
+    if (pending?.kind === "user_input" && pending.blocking !== false) return "parent";
+  }
+  return null;
 }
 
 function lineageThreadKey(threadId: ThreadId) {
@@ -151,8 +175,7 @@ export function buildLineageAgentRows(input: {
       child.source,
     ]),
   );
-  const humanRequest = (ref: ScopedThreadRef, shell?: OrchestrationV2ThreadShell | null) =>
-    childHumanRequest(childInputs.get(scopedThreadKey(ref)) ?? shell);
+  const childInput = (ref: ScopedThreadRef) => childInputs.get(scopedThreadKey(ref));
   const childRows = [...input.childRows];
   const directIds = new Set(childRows.map((row) => row.threadId));
   const descendantIds = new Set(input.descendants.map((thread) => thread.id));
@@ -198,7 +221,9 @@ export function buildLineageAgentRows(input: {
   const rawByChild = selectLatestSubagentsByChildThread(input.eligible);
   for (const row of childRows) {
     const shell =
-      input.familyShellById.get(row.threadId) ?? input.graph.nodes.get(row.threadId)?.thread;
+      input.graph.nodes.get(row.threadId)?.thread ??
+      input.familyShellById.get(row.threadId) ??
+      childInput({ environmentId: input.environmentId, threadId: row.threadId });
     const agent = rawByChild.get(row.threadId);
     const parent = agent === undefined ? undefined : keyByAgentId.get(agent.parentNodeId);
     agentRows.push({
@@ -209,8 +234,8 @@ export function buildLineageAgentRows(input: {
           ? null
           : lineageThreadKey(row.edge.sourceThreadId)),
       row,
-      status: row.edge.status,
-      request: humanRequest({ environmentId: input.environmentId, threadId: row.threadId }, shell),
+      status: childAgentStatus(row.edge.status, shell),
+      request: childAgentRequest(shell),
     });
   }
   for (const row of latestRemoteRows.values()) {
@@ -218,8 +243,8 @@ export function buildLineageAgentRows(input: {
       id: `agent:${row.remote.id}`,
       parentId: keyByAgentId.get(row.remote.parentNodeId) ?? null,
       row,
-      status: row.remote.status,
-      request: humanRequest(row.remote.remoteChild),
+      status: childAgentStatus(row.remote.status, childInput(row.remote.remoteChild)),
+      request: childAgentRequest(childInput(row.remote.remoteChild)),
     });
   }
   for (const agent of input.eligible) {

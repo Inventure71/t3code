@@ -1,6 +1,13 @@
 import { RippleSample, RippleControls } from "./RippleControls";
 import { Tabs } from "@base-ui/react/tabs";
-import { CheckIcon, FocusIcon, PanelLeftIcon, PaintbrushIcon, WavesIcon } from "lucide-react";
+import {
+  CheckIcon,
+  FocusIcon,
+  MonitorIcon,
+  PanelLeftIcon,
+  PaintbrushIcon,
+  WavesIcon,
+} from "lucide-react";
 import sceneSheet from "../../assets/ripple-scenes.webp";
 import { useLocation } from "@tanstack/react-router";
 import { useRef, useState, useSyncExternalStore } from "react";
@@ -42,6 +49,8 @@ import {
   FocusSettings,
 } from "./CustomFrontendSettings";
 import { CustomFrontendHealthStatus } from "../desktop/CustomFrontendHealth";
+import { resetDeviceIdentityPreferences } from "../../deviceIdentity";
+import { CustomDeviceSettings } from "./CustomDeviceSettings";
 
 const TAB_STYLE =
   "flex min-w-0 cursor-pointer items-center justify-center gap-2 border-b-2 border-transparent px-1 pb-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-active:border-primary data-active:text-foreground [&>svg]:hidden @sm:[&>svg]:block [&>svg]:size-4 [&>svg]:shrink-0 data-active:[&>svg]:text-primary";
@@ -101,15 +110,17 @@ export function CustomMacAppearanceSettings() {
   const [, setPointerMode] = useRipplePointerMode();
   const [, setLive] = useRippleLiveSettings();
   const [resetKey, setResetKey] = useState(0);
-  const targetView = target.startsWith("custom-focus")
-    ? "focus"
-    : target.startsWith("custom-sidebar-")
-      ? "sidebar"
-      : target.startsWith("ripple-") || target === "custom-mac-appearance"
-        ? "ripple"
-        : target.startsWith("gloss") || target === "custom-formatter"
-          ? "gloss"
-          : null;
+  const targetView = target.startsWith("custom-devices")
+    ? "devices"
+    : target.startsWith("custom-focus")
+      ? "focus"
+      : target.startsWith("custom-sidebar-")
+        ? "sidebar"
+        : target.startsWith("ripple-") || target === "custom-mac-appearance"
+          ? "ripple"
+          : target.startsWith("gloss") || target === "custom-formatter"
+            ? "gloss"
+            : null;
   const [navigation, setNavigation] = useState({ hash, view: targetView ?? "gloss" });
   if (hash !== navigation.hash) setNavigation({ hash, view: targetView ?? navigation.view });
   return (
@@ -142,6 +153,10 @@ export function CustomMacAppearanceSettings() {
             <PanelLeftIcon aria-hidden="true" />
             <T>Sidebar &amp; Composer</T>
           </Tabs.Tab>
+          <Tabs.Tab value="devices" className={TAB_STYLE}>
+            <MonitorIcon aria-hidden="true" />
+            <T>Devices</T>
+          </Tabs.Tab>
           <Tabs.Tab value="focus" className={TAB_STYLE}>
             <FocusIcon aria-hidden="true" />
             <T>Focus</T>
@@ -159,12 +174,16 @@ export function CustomMacAppearanceSettings() {
         <Tabs.Panel value="sidebar">
           <CustomSidebarAndComposerSettings />
         </Tabs.Panel>
+        <Tabs.Panel value="devices">
+          <CustomDeviceSettings />
+        </Tabs.Panel>
       </Tabs.Root>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border/60 pt-3">
         <CustomFrontendHealthStatus />
         <ResetCustomPreferences
           onReset={() => {
             resetCustom();
+            resetDeviceIdentityPreferences();
             resetGroupSmartPreferences();
             setReading(DEFAULT_GLOSS_READING);
             setFormatter("colors");

@@ -27,6 +27,7 @@ import { T, useGT, Var, plural, part } from "gt-react";
 import { create } from "zustand";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
+import { isCustomMacFrontend } from "../customMacFrontend";
 import { useAddProjectTargets } from "../hooks/useAddProjectTargets";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
@@ -46,6 +47,7 @@ import { projectEnvironment } from "../state/projects";
 import { useDebouncedValue } from "../state/queries";
 import { useEnvironmentQuery } from "../state/query";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
+import { DeviceBadge } from "./DeviceBadge";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import {
@@ -351,10 +353,20 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
                     <SelectPopup>
                       {targets.map((t) => (
                         <SelectItem key={t.environmentId} value={t.environmentId}>
-                          <span className="inline-flex items-center gap-1.5">
-                            <EnvironmentMachineIcon kind={t.machine} className="size-3" />
-                            {t.label}
-                          </span>
+                          {isCustomMacFrontend ? (
+                            <DeviceBadge
+                              environmentId={t.environmentId}
+                              fallbackLabel={t.label}
+                              fallbackMachine={t.machine}
+                              expanded
+                              iconClassName="size-3"
+                            />
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5">
+                              <EnvironmentMachineIcon kind={t.machine} className="size-3" />
+                              {t.label}
+                            </span>
+                          )}
                         </SelectItem>
                       ))}
                     </SelectPopup>

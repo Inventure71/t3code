@@ -1,4 +1,5 @@
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
+import { isCustomMacFrontend } from "../../customMacFrontend";
 import type { ContextMenuSource } from "@t3tools/contracts";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
@@ -21,6 +22,7 @@ import { cn } from "~/lib/utils";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 import { useTerminalLabelsByThreadKey } from "~/state/terminalSessions";
 import { resolveSidebarRowAccessibility } from "../Sidebar.logic";
+import { DeviceBadge } from "../DeviceBadge";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import {
   composerDraftHasUserContent,
@@ -129,6 +131,7 @@ export function draftTerminalLabel(
 
 const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   draftId: DraftId;
+  environmentId: EnvironmentId;
   composer: ComposerThreadDraftState | null;
   terminalLabel: string | null;
   project: ProjectFaviconProject | null;
@@ -276,6 +279,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
                 actions={discard}
               />
             }
+            environmentId={props.environmentId}
             environmentLabel={props.pillEnvironment.label}
             environmentMachine={props.pillEnvironment.machine}
             provider={
@@ -298,6 +302,12 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
               >
                 {props.projectDisplayName}
               </span>
+              {isCustomMacFrontend ? (
+                <DeviceBadge
+                  environmentId={props.environmentId}
+                  className="max-w-[45%] text-secondary-label text-xs"
+                />
+              ) : null}
               <SidebarThreadTrailing
                 className="h-5 min-w-5"
                 jumpHint={props.jumpLabel}
@@ -428,6 +438,7 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
             key={draftId}
             draftId={draftId}
             composer={composer}
+            environmentId={session.environmentId}
             terminalLabel={draftTerminalLabel(session, props.terminalLabels)}
             project={props.projectByKey.get(projectKey) ?? null}
             projectIconFallbacks={

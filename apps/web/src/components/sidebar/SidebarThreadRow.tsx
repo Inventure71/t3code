@@ -1,4 +1,6 @@
 import { isCustomMacFrontend } from "../../customMacFrontend";
+import { AgentProgress } from "../AgentProgress";
+import { DeviceBadge } from "../DeviceBadge";
 import { UnreadPreview } from "./CustomSidebar";
 import { resolveUrgentThreadRequest } from "../../threadAttention";
 import { formatModelSlugName } from "@t3tools/shared/model";
@@ -682,9 +684,18 @@ const TOP_STATUS_ICONS = {
   woke: AlarmClockIcon,
 } as const;
 
-function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: string }) {
+function TopStatusIcon(props: {
+  icon: keyof typeof TOP_STATUS_ICONS;
+  className: string;
+  threadRef: ScopedThreadRef;
+}) {
   const Icon = TOP_STATUS_ICONS[props.icon];
-  return <Icon aria-hidden className={cn("shrink-0", props.className)} />;
+  const glyph = <Icon aria-hidden className={cn("shrink-0", props.className)} />;
+  return isCustomMacFrontend && props.icon === "working" ? (
+    <AgentProgress threadRef={props.threadRef}>{glyph}</AgentProgress>
+  ) : (
+    glyph
+  );
 }
 
 type SidebarThreadRowProps = {
@@ -1523,22 +1534,27 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
     />
   ) : null;
-  const compactEnvironment =
-    props.environmentLabel === null ? null : (
-      <SharedTooltipTrigger
-        render={
-          <span
-            role="img"
-            aria-label={props.environmentLabel}
-            className="inline-flex shrink-0 items-center"
-          />
-        }
-        side="top"
-        label={props.environmentLabel}
-      >
-        {environmentIcon}
-      </SharedTooltipTrigger>
-    );
+  const compactEnvironment = isCustomMacFrontend ? (
+    <DeviceBadge
+      environmentId={thread.environmentId}
+      fallbackLabel={props.environmentLabel ?? undefined}
+      fallbackMachine={props.environmentMachine}
+    />
+  ) : props.environmentLabel === null ? null : (
+    <SharedTooltipTrigger
+      render={
+        <span
+          role="img"
+          aria-label={props.environmentLabel}
+          className="inline-flex shrink-0 items-center"
+        />
+      }
+      side="top"
+      label={props.environmentLabel}
+    >
+      {environmentIcon}
+    </SharedTooltipTrigger>
+  );
   // A worktree's own icon names its branch too, so icon only keeps it for worktree threads.
   const compactBranch = checkoutThread.worktreePath?.trim() ? (
     <ThreadWorktreeIndicator thread={checkoutThread} />
@@ -1634,7 +1650,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       />
     ) : (
       <span className={cn("inline-flex items-center gap-1 font-medium", topStatus.className)}>
-        <TopStatusIcon icon={topStatus.icon} className="size-4" />
+        <TopStatusIcon threadRef={threadRef} icon={topStatus.icon} className="size-4" />
         {/* Not a live region: a collapsed sidebar is inert, so
             BackgroundThreadAnnouncer and the open thread's
             timeline speak status changes instead. */}
@@ -1660,6 +1676,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           </span>
         ) : null;
       case "environment":
+        if (isCustomMacFrontend) {
+          return (
+            <span
+              className={cn(
+                "flex min-w-0 items-center text-secondary-label text-xs",
+                token.form === "compact" && "max-w-[40%]",
+                sidebarRowItemFlexClassName(token, titleStretches),
+              )}
+            >
+              {compactEnvironment}
+            </span>
+          );
+        }
         if (props.environmentLabel === null) return null;
         return token.form === "compact" ? (
           compactEnvironment
@@ -1918,7 +1947,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     statusNode
   ) : topStatus && (inFolderVariant || variantAction === "unsnooze") ? (
     <span className={cn("inline-flex items-center gap-1 font-medium", topStatus.className)}>
-      <TopStatusIcon icon={topStatus.icon} className="size-3.5" />
+      <TopStatusIcon threadRef={threadRef} icon={topStatus.icon} className="size-3.5" />
       {variant === "folder" || variant === "folder-multiline" ? topStatus.label : null}
     </span>
   ) : outline ? null : (
@@ -1941,7 +1970,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           label={topStatus.label}
           render={<span role="img" aria-label={topStatus.label} className={topStatus.className} />}
         >
-          <TopStatusIcon icon={topStatus.icon} className="size-4" />
+          <TopStatusIcon threadRef={threadRef} icon={topStatus.icon} className="size-4" />
         </SharedTooltipTrigger>
       )
     ) : (
@@ -2088,6 +2117,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             <SidebarThreadPill
               title={title}
               trailing={trailing ?? (props.sweepAction !== null ? dragDestination : null)}
+              environmentId={thread.environmentId}
               environmentLabel={props.environmentLabel}
               environmentMachine={props.environmentMachine}
               pullRequest={prBadge}
@@ -2095,7 +2125,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               working={
                 topStatus && workingInPill ? (
                   <span className={cn("flex items-center gap-1 font-medium", topStatus.className)}>
-                    <TopStatusIcon icon={topStatus.icon} className="size-3.5" />
+                    <TopStatusIcon
+                      threadRef={threadRef}
+                      icon={topStatus.icon}
+                      className="size-3.5"
+                    />
                     {elapsed}
                   </span>
                 ) : null

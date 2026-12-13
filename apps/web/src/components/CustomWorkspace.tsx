@@ -1,11 +1,24 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
+import { useAgentMap } from "./agentMapStore";
 import { useGT } from "gt-react";
 import { FocusIcon } from "lucide-react";
 import { useCustomFrontendPreferences } from "../customFrontendPreferences";
 import { nextAttention, toggleFocus, useFocusMode } from "../customFocus";
 import { Toggle } from "./ui/toggle";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { DeviceIdentitySync } from "./DeviceBadge";
 import "./customWorkspace.css";
+
+const AgentMap = lazy(() => import("./AgentMap"));
+
+function AgentMapHost() {
+  const open = useAgentMap((state) => state.open);
+  return open ? (
+    <Suspense fallback={null}>
+      <AgentMap />
+    </Suspense>
+  ) : null;
+}
 
 export function FocusButton() {
   const gt = useGT();
@@ -100,5 +113,10 @@ export function CustomWorkspace() {
       root.removeAttribute("data-focus-reading");
     };
   }, [active, prefs.focusReading, prefs.focusRipple, prefs.glossShortcut]);
-  return null;
+  return (
+    <>
+      <DeviceIdentitySync />
+      <AgentMapHost />
+    </>
+  );
 }

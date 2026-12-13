@@ -1,15 +1,23 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { fileDisplayName, normalizeProjectPathForComparison } from "@t3tools/shared/path";
-import type { OrchestrationV2ThreadShell, EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
+import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
+import { fileDisplayName } from "@t3tools/shared/path";
+import {
+  PROVIDER_DISPLAY_NAMES,
+  type EnvironmentId,
+  type OrchestrationV2ThreadShell,
+  type ProjectId,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import {
-  BotIcon,
+  ActivityIcon,
   CheckIcon,
-  CircleDashedIcon,
   CircleXIcon,
   ClockIcon,
   FolderGit2Icon,
   FolderIcon,
+  MessageCircleQuestionMarkIcon,
   PauseIcon,
   ShieldQuestionIcon,
   SquareIcon,
@@ -20,17 +28,21 @@ import type { ComponentProps, ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { useEnvironment, useEnvironmentMachines } from "~/state/environments";
 import { useProject } from "~/state/entities";
+import { formatProviderDriverKindLabel } from "~/providerModels";
 import {
-  SidebarThreadPill,
   THREAD_PILL_OUTLINE,
   THREAD_PILL_PADDING,
   ThreadPillConnector,
 } from "../sidebar/SidebarThreadPill";
+import { AgentProgress } from "../AgentProgress";
+import { DeviceBadge } from "../DeviceBadge";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
+import { AgentElapsed } from "./AgentElapsed";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import {
-  isLineageRunning,
+  lineageAgentState,
   type LineageHumanRequest,
   type LineagePillMode,
   type LineagePillNode,
@@ -46,7 +58,7 @@ export function LineagePillButton({
   request: LineageHumanRequest | null;
   contextOnly?: boolean | undefined;
 }) {
-  const active = request !== null || isLineageRunning(status);
+  const state = lineageAgentState(status, request);
   return (
     <button
       {...props}
@@ -56,9 +68,11 @@ export function LineagePillButton({
         "relative min-h-0 min-w-0 w-full cursor-pointer rounded-md text-start text-sidebar-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         !contextOnly && THREAD_PILL_OUTLINE,
         !contextOnly &&
-          (active
-            ? "before:border before:border-info/75"
-            : "before:border before:border-muted-foreground/45"),
+          (state === "failed"
+            ? "before:border before:border-destructive/65"
+            : state === "running" || state === "queued"
+              ? "before:border before:border-info/75"
+              : "before:border before:border-muted-foreground/45"),
         props.className,
       )}
       style={{ padding: THREAD_PILL_PADDING }}
@@ -70,106 +84,144 @@ export function LineagePillContent({
   environmentId,
   fallbackLabel,
   thread,
-  parentThread,
+  projectRoot,
+  threadRef,
   title,
   provider,
   status,
   request,
   contextOnly = false,
-  elapsed,
+  timing,
+  reserveAction = false,
 }: {
   environmentId: EnvironmentId | null;
   fallbackLabel?: string | undefined;
   thread?: OrchestrationV2ThreadShell | null | undefined;
-  parentThread?:
-    | Pick<OrchestrationV2ThreadShell, "projectId" | "worktreePath" | "branch">
-    | undefined;
+  projectRoot?: string | undefined;
+  threadRef: ScopedThreadRef | null;
   title: string;
   provider?: ReactNode;
   status: string | null;
   request: LineageHumanRequest | null;
   contextOnly?: boolean | undefined;
-  elapsed?: ReactNode;
+  timing?: ComponentProps<typeof AgentElapsed>["agent"] | undefined;
+  reserveAction?: boolean;
 }) {
-  const gt = useGT();
-  const m = useMessages();
-  const environment = useEnvironment(environmentId);
-  const machines = useEnvironmentMachines();
-  const sameWorktree =
-    thread?.worktreePath &&
-    parentThread?.worktreePath &&
-    normalizeProjectPathForComparison(thread.worktreePath) ===
-      normalizeProjectPathForComparison(parentThread.worktreePath);
-  const sameProjectCheckout =
-    thread &&
-    parentThread &&
-    !thread.worktreePath &&
-    !parentThread.worktreePath &&
-    thread.projectId === parentThread.projectId &&
-    thread.branch === parentThread.branch;
-  const checkout = thread
-    ? thread.worktreePath
-      ? {
-          kind: "worktree" as const,
-          label: gt({ context: "field label" })`Worktree`,
-          name: sameWorktree ? null : fileDisplayName(thread.worktreePath),
-        }
-      : {
-          kind: "checkout" as const,
-          label: gt`Project checkout`,
-          name: sameProjectCheckout ? null : thread.branch,
-        }
-    : null;
   if (contextOnly) {
     return <span className="block truncate text-xs text-muted-foreground">{title}</span>;
   }
-  const running = status === "running" || status === "in_progress";
+  return (
+    <span data-lineage-pill="" className="grid min-w-0 gap-0.5">
+      <span className={cn("flex h-6 min-w-0 items-center gap-1.5", reserveAction && "pe-6")}>
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
+        {provider}
+      </span>
+      <span className="flex min-h-4 min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">
+        <DeviceBadge
+          environmentId={environmentId}
+          fallbackLabel={fallbackLabel}
+          className="max-w-2/5"
+          showTooltip={false}
+        />
+        <LineageCheckoutBadge worktreePath={thread?.worktreePath} projectRoot={projectRoot} />
+        <span className="ms-auto flex min-w-0 shrink-0 items-center">
+          <AgentRowStatus
+            status={status}
+            request={request}
+            timing={timing}
+            threadRef={threadRef}
+            compact
+          />
+        </span>
+      </span>
+    </span>
+  );
+}
+
+export function LineageCheckoutBadge({
+  worktreePath,
+  projectRoot,
+}: {
+  worktreePath?: string | null | undefined;
+  projectRoot?: string | null | undefined;
+}) {
+  const path = worktreePath ?? projectRoot;
+  if (!path) return null;
+  const Icon = worktreePath ? FolderGit2Icon : FolderIcon;
+  return (
+    <span data-agent-checkout="" className="inline-flex min-w-0 items-center gap-1">
+      <Icon aria-hidden className="size-3 shrink-0" />
+      <span className="truncate">{fileDisplayName(path) || path}</span>
+    </span>
+  );
+}
+
+export function AgentRowStatus({
+  status,
+  request,
+  timing,
+  threadRef,
+  compact = false,
+}: {
+  status: string | null;
+  request: LineageHumanRequest | null;
+  timing?: ComponentProps<typeof AgentElapsed>["agent"] | undefined;
+  threadRef: ScopedThreadRef | null;
+  compact?: boolean;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const state = lineageAgentState(status, request);
+  if (status === null && request === null) return null;
   const label =
     request === "approval"
       ? gt`Needs approval`
       : request === "input"
         ? gt`Needs input`
-        : threadRelationshipStatusLabel(status, m);
+        : request === "parent"
+          ? gt`Waiting for parent`
+          : status === "blocked"
+            ? gt({ context: "agent status" })`Blocked`
+            : threadRelationshipStatusLabel(status, m);
   let Icon = ClockIcon;
   if (request === "approval") Icon = ShieldQuestionIcon;
   else if (request === "input") Icon = TriangleAlertIcon;
-  else if (running) Icon = CircleDashedIcon;
-  else if (status === "waiting" || status === "blocked") Icon = PauseIcon;
-  else if (status === "completed") Icon = CheckIcon;
-  else if (status === "failed" || status === "error") Icon = CircleXIcon;
+  else if (request === "parent") Icon = MessageCircleQuestionMarkIcon;
+  else if (state === "waiting") Icon = PauseIcon;
+  else if (state === "done") Icon = CheckIcon;
+  else if (state === "failed") Icon = CircleXIcon;
   else if (status === "cancelled" || status === "interrupted" || status === "rolled_back")
     Icon = SquareIcon;
 
   return (
-    <SidebarThreadPill
-      title={<span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>}
-      trailing={null}
-      environmentLabel={environment?.label ?? fallbackLabel ?? null}
-      environmentMachine={
-        (environmentId === null ? undefined : machines.get(environmentId)) ?? "server"
-      }
-      checkout={checkout}
-      provider={provider}
-      working={
-        status !== null || request !== null ? (
-          <span
-            data-lineage-status=""
-            className={cn(
-              "inline-flex items-center gap-1",
-              request
-                ? "text-foreground"
-                : running
-                  ? "text-info-foreground"
-                  : "text-muted-foreground",
-            )}
-          >
-            <Icon aria-hidden className="shrink-0" />
-            <span className={request ? undefined : "sr-only"}>{label}</span>
-            {running && !request ? elapsed : null}
-          </span>
-        ) : null
-      }
-    />
+    <span
+      data-agent-status=""
+      className={cn(
+        "inline-flex min-w-0 items-center gap-1 whitespace-nowrap tabular-nums",
+        state === "running" && "text-info-foreground",
+        (state === "waiting" || state === "attention") && "text-warning-foreground",
+        state === "failed" && "text-destructive",
+        state === "done" && "text-success",
+      )}
+    >
+      {state === "running" ? (
+        <AgentProgress threadRef={threadRef} showCount={!compact}>
+          <ActivityIcon aria-hidden className="size-3.5 shrink-0" />
+        </AgentProgress>
+      ) : compact ? (
+        <SharedTooltipTrigger label={label} render={<span className="shrink-0" />}>
+          <Icon aria-hidden className="size-3.5" />
+        </SharedTooltipTrigger>
+      ) : (
+        <Icon aria-hidden className="size-3.5 shrink-0" />
+      )}
+      <span className={compact && state !== "attention" ? "sr-only" : "truncate"}>{label}</span>
+      {timing && deriveSubagentElapsedMs(timing, 0) !== null ? (
+        <span className="shrink-0 text-muted-foreground">
+          <AgentElapsed agent={timing} compact />
+        </span>
+      ) : null}
+    </span>
   );
 }
 
@@ -255,7 +307,22 @@ export function LineageWorkspaceDetails({
 export function LineagePillProvider(
   props: Omit<ComponentProps<typeof ThreadRelationshipIcon>, "status" | "showStatusDot">,
 ) {
-  return <ThreadRelationshipIcon {...props} status={null} showStatusDot={false} />;
+  const driver = props.driver ?? props.provider?.driver;
+  if (driver === undefined || driver === "remote") return null;
+  const name = props.provider
+    ? resolveProviderInstanceDisplayName(props.provider)
+    : (PROVIDER_DISPLAY_NAMES[driver] ?? formatProviderDriverKindLabel(driver));
+  return (
+    <SharedTooltipTrigger
+      label={name}
+      render={<span data-agent-provider="" className="inline-flex shrink-0 items-center" />}
+    >
+      <span aria-hidden className="inline-flex shrink-0">
+        <ThreadRelationshipIcon {...props} driver={driver} status={null} showStatusDot={false} />
+      </span>
+      <span className="sr-only">{name}</span>
+    </SharedTooltipTrigger>
+  );
 }
 
 const LINEAGE_VIEWS = ["active", "all"] as const;
@@ -292,22 +359,39 @@ export function LineageViewControl({
 
 export function LineageStatusCounts({
   running,
+  waiting,
   attention,
+  failed,
   done,
 }: {
   running: number;
+  waiting: number;
   attention: number;
+  failed: number;
   done: number;
 }) {
   const gt = useGT();
   return (
     <span className="flex shrink-0 items-center gap-1 text-2xs tabular-nums">
       {running > 0 ? (
-        <span className="flex items-center gap-0.5 text-info-foreground">
-          <BotIcon aria-hidden className="size-3" />
+        <SharedTooltipTrigger
+          label={gt`${{ running }} running`}
+          render={<span className="flex items-center gap-0.5 text-info-foreground" />}
+        >
+          <ActivityIcon aria-hidden className="size-3" />
           <span aria-hidden>{running}</span>
           <span className="sr-only">{gt`${{ running }} running`}</span>
-        </span>
+        </SharedTooltipTrigger>
+      ) : null}
+      {waiting > 0 ? (
+        <SharedTooltipTrigger
+          label={gt`${{ waiting }} waiting`}
+          render={<span className="flex items-center gap-0.5 text-warning-foreground" />}
+        >
+          <PauseIcon aria-hidden className="size-3" />
+          <span aria-hidden>{waiting}</span>
+          <span className="sr-only">{gt`${{ waiting }} waiting`}</span>
+        </SharedTooltipTrigger>
       ) : null}
       {attention > 0 ? (
         <span className="flex items-center gap-0.5 text-warning-foreground">
@@ -315,6 +399,16 @@ export function LineageStatusCounts({
           <span aria-hidden>{attention}</span>
           <span className="sr-only">{gt`${{ attention }} need attention`}</span>
         </span>
+      ) : null}
+      {failed > 0 ? (
+        <SharedTooltipTrigger
+          label={gt`${{ failed }} failed`}
+          render={<span className="flex items-center gap-0.5 text-destructive" />}
+        >
+          <CircleXIcon aria-hidden className="size-3" />
+          <span aria-hidden>{failed}</span>
+          <span className="sr-only">{gt`${{ failed }} failed`}</span>
+        </SharedTooltipTrigger>
       ) : null}
       {done > 0 ? (
         <span className="flex items-center gap-0.5 text-success">

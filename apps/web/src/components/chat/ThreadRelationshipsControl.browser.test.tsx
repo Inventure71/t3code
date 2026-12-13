@@ -33,6 +33,25 @@ const state = vi.hoisted(() => ({
 
 vi.mock(import("../../customMacFrontend"), () => ({ isCustomMacFrontend: true }));
 
+vi.mock(import("../../state/customAgents"), () => ({
+  useAgentChildren: () => [],
+  useAgentPlan: ((ref: { threadId: string } | null) =>
+    ref?.threadId === "working"
+      ? {
+          steps: [
+            { id: "1", text: "Build", status: "completed" },
+            { id: "2", text: "Check", status: "running" },
+          ],
+        }
+      : null) as never,
+}));
+
+vi.mock(import("../DeviceBadge"), () => ({
+  DeviceBadge: ({ environmentId, fallbackLabel }) => (
+    <span data-test-device={environmentId}>{fallbackLabel}</span>
+  ),
+}));
+
 vi.mock(import("../../state/query"), async (original) => ({
   ...(await original()),
   useEnvironmentQuery: ((atom: unknown) =>
@@ -82,7 +101,6 @@ vi.mock(import("../../state/entities"), () => ({
   useDescendantSubagentShells: () => [],
   useProjects: (() => []) as never,
   useProject: () => null,
-  useChildThreadInputs: () => [],
   useHiddenThreadKeys: (() => new Set()) as never,
   useAnyEnvironmentHiding: (() => false) as never,
 }));
@@ -295,7 +313,7 @@ it("opens an idle child beside the thread, and in its place with the modifier", 
   expect(panel().surfaces).toHaveLength(1);
 });
 
-it("keeps Active focused on live agents and shows workspace details on hover", async () => {
+it("keeps live and failed agents in Active and labels the recipient of blocking questions", async () => {
   setup();
   const projection = makeThreadProjectionFixture();
   const now = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
@@ -305,7 +323,7 @@ it("keeps Active focused on live agents and shows workspace details on hover", a
   const agent = (
     slug: string,
     title: string,
-    status: "running" | "waiting" | "completed",
+    status: "running" | "waiting" | "completed" | "failed",
     pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null = null,
   ) => {
     const id = ThreadId.make(slug);
@@ -320,7 +338,7 @@ it("keeps Active focused on live agents and shows workspace details on hover", a
         status,
         title,
         startedAt: now,
-        completedAt: status === "completed" ? now : null,
+        completedAt: status === "completed" || status === "failed" ? now : null,
         updatedAt: now,
       },
       shell: {
@@ -343,10 +361,13 @@ it("keeps Active focused on live agents and shows workspace details on hover", a
   };
   const coordinator = agent("coordinator", "Finished coordinator", "completed");
   const working = agent("working", "Worktree agent", "running");
+  const blocked = agent("blocked", "Waiting on another thread", "running");
   const agents = [
     coordinator,
     { ...working, task: { ...working.task, parentNodeId: coordinator.task.id } },
+    { ...blocked, shell: { ...blocked.shell, blockedOnThreadWait: true } },
     agent("done", "Finished agent", "completed"),
+    agent("failed", "Failed agent", "failed"),
     agent("ordinary", "Ordinary question", "waiting", {
       id: RuntimeRequestId.make("ordinary"),
       kind: "user_input",
@@ -426,18 +447,18 @@ it("keeps Active focused on live agents and shows workspace details on hover", a
   await expect
     .element(screen.getByRole("heading", { name: "Related threads" }))
     .not.toBeInTheDocument();
-  expect(source.element().querySelector("[data-sidebar-thread-pill]")).toBeNull();
+  expect(source.element().querySelector("[data-lineage-pill]")).toBeNull();
   const title = screen.getByText("Worktree agent", { exact: true });
   await expect.element(title).toBeVisible();
   const context = screen.getByRole("button", { name: "Finished coordinator" });
   await expect.element(context).toBeVisible();
-  expect(context.element().querySelector("[data-sidebar-thread-pill]")).toBeNull();
+  expect(context.element().querySelector("[data-lineage-pill]")).toBeNull();
   expect(
     title.element().compareDocumentPosition(source.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   await expect.element(screen.getByText("Finished agent")).not.toBeInTheDocument();
   await expect
-    .element(screen.getByRole("button", { name: /Ordinary question.*Waiting/ }))
+    .element(screen.getByRole("button", { name: /Ordinary question.*Waiting for parent/ }))
     .toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: /Secure card.*Needs input/ }))
@@ -445,29 +466,35 @@ it("keeps Active focused on live agents and shows workspace details on hover", a
   await expect
     .element(screen.getByRole("button", { name: /Approval card.*Needs approval/ }))
     .toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /Failed agent.*Failed/ })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /Waiting on another thread.*Blocked/ }))
+    .toBeVisible();
+  await expect.element(screen.getByText("2 waiting", { exact: true })).toBeInTheDocument();
+  await expect.element(screen.getByText("1 running", { exact: true })).toBeInTheDocument();
 
-  const pill = title.element().closest("[data-sidebar-thread-pill]")!;
-  expect(
-    pill.querySelector("[data-sidebar-pill-title] [data-sidebar-pill-provider]")?.textContent,
-  ).toContain("CH");
-  expect(
-    pill
-      .querySelector("[data-sidebar-pill-details] [data-sidebar-pill-device]")
-      ?.getAttribute("aria-label"),
-  ).toBe("Linked machine");
-  const sharedCheckout = pill.querySelector("[data-sidebar-pill-checkout]");
-  expect(sharedCheckout?.querySelector("svg")).not.toBeNull();
-  expect(sharedCheckout?.querySelector(".truncate")).toBeNull();
-  expect(pill.textContent).not.toContain("/worktrees/");
-  expect(pill.querySelector("[data-lineage-status] .sr-only")?.textContent).toBe("Running");
-  const waiting = screen.getByRole("button", { name: /Ordinary question.*Waiting/ }).element();
-  expect(waiting.querySelector("[data-sidebar-pill-checkout] .truncate")?.textContent).toBe(
-    "agent-checkout",
+  const pill = title.element().closest("[data-lineage-pill]")!;
+  expect(pill.querySelector("[data-agent-progress]")?.getAttribute("data-agent-progress")).toBe(
+    "1/2",
   );
-  expect(waiting.querySelector("[data-lineage-status] .sr-only")?.textContent).toBe("Waiting");
+  expect(pill.querySelector("[data-agent-provider] .sr-only")?.textContent).toContain("Codex Hub");
+  expect(pill.querySelector("[data-agent-provider] svg")).not.toBeNull();
+  expect(pill.querySelector("[data-test-device]")?.getAttribute("data-test-device")).toBe(
+    environmentId,
+  );
+  expect(pill.querySelector("[data-agent-checkout]")?.textContent).toBe("agent-checkout");
+  expect(pill.textContent).not.toContain("/worktrees/");
+  expect(pill.querySelector("[data-agent-status] .sr-only")?.textContent).toBe("Running");
+  const waiting = screen
+    .getByRole("button", { name: /Ordinary question.*Waiting for parent/ })
+    .element();
+  expect(waiting.querySelector("[data-agent-checkout]")?.textContent).toBe("agent-checkout");
+  expect(waiting.querySelector("[data-agent-status] .sr-only")?.textContent).toBe(
+    "Waiting for parent",
+  );
   const approval = screen.getByRole("button", { name: /Approval card.*Needs approval/ }).element();
-  expect(approval.querySelector("[data-lineage-status] .sr-only")).toBeNull();
-  expect(pill.querySelector("[data-sidebar-pill-provider] .size-2.rounded-full")).toBeNull();
+  expect(approval.querySelector("[data-agent-status] .sr-only")).toBeNull();
+  expect(pill.querySelector("[data-agent-provider] .size-2.rounded-full")).toBeNull();
   const row = title.element().closest<HTMLButtonElement>("[data-lineage-agent-row]")!;
   const activeOutline = getComputedStyle(row, "::before");
   expect(activeOutline.borderTopWidth).toBe("1px");
@@ -498,7 +525,7 @@ it("keeps Active focused on live agents and shows workspace details on hover", a
   await screen.getByRole("button", { name: /Previous agents/ }).click();
   const finished = screen.getByText("Finished agent", { exact: true });
   await expect.element(finished).toBeVisible();
-  expect(finished.element().closest("[data-sidebar-thread-pill]")).toBeNull();
+  expect(finished.element().closest("[data-lineage-pill]")).toBeNull();
 });
 
 it("lays a right-to-left parent thread title out right to left", async () => {

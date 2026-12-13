@@ -5,7 +5,7 @@ import { shortcutLabelForCommand } from "../keybindings";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { PlusIcon, ScaleIcon } from "lucide-react";
-import { Fragment, memo, useState } from "react";
+import { Fragment, memo, useState, type ReactNode } from "react";
 import { T, useGT } from "gt-react";
 
 import {
@@ -14,8 +14,10 @@ import {
   useSetEnvironmentPinned,
 } from "../hooks/useEnvironmentPin";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
+import { isCustomMacFrontend } from "../customMacFrontend";
 import { ADD_TO_MACHINE_LABEL_CLASS, type EnvironmentOption } from "./BranchToolbar.logic";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
+import { DeviceBadge, useDeviceBadgePresentation } from "./DeviceBadge";
 import { ProjectPinButton } from "./ProjectPinButton";
 import { useComposerMenuProps } from "./chat/composerEventScope";
 import {
@@ -44,6 +46,18 @@ const AUTO_VALUE = "action:auto";
 const ADD_MACHINE_VALUE = "action:add-machine";
 const environmentValue = (id: EnvironmentId) => `env:${id}`;
 
+function renderComposerDeviceLabel(label: ReactNode) {
+  return <ComposerContextLabel>{label}</ComposerContextLabel>;
+}
+
+function renderComposerDeviceValue(label: ReactNode) {
+  return (
+    <ComposerContextLabel>
+      <SelectValue>{label}</SelectValue>
+    </ComposerContextLabel>
+  );
+}
+
 export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvironmentSelector({
   autoEnvironmentLabel,
   onAutoEnvironment,
@@ -67,6 +81,10 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
   );
   const activeEnvironment =
     availableEnvironments.find((env) => env.environmentId === environmentId) ?? null;
+  const { label: fullLabel } = useDeviceBadgePresentation(
+    environmentId,
+    activeEnvironment?.label ?? gt`Run on`,
+  );
 
   const environmentItems = [
     ...(onAutoEnvironment
@@ -87,16 +105,28 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
         className="inline-flex h-7 min-w-0 max-w-full items-center gap-1.5 border border-transparent px-1.75 font-normal text-muted-foreground/70 text-sm sm:h-6 sm:text-xs"
         data-composer-context-control
       >
-        <EnvironmentMachineIcon
-          kind={activeEnvironment?.machine ?? "server"}
-          className="size-3 shrink-0"
-        />
-        <ComposerContextLabel>{activeEnvironment?.label ?? gt`Run on`}</ComposerContextLabel>
+        {isCustomMacFrontend ? (
+          <DeviceBadge
+            environmentId={environmentId}
+            fallbackLabel={fullLabel}
+            fallbackMachine={activeEnvironment?.machine}
+            className="gap-1.5"
+            iconClassName="size-3"
+            renderLabel={renderComposerDeviceLabel}
+            showTooltip={false}
+          />
+        ) : (
+          <>
+            <EnvironmentMachineIcon
+              kind={activeEnvironment?.machine ?? "server"}
+              className="size-3 shrink-0"
+            />
+            <ComposerContextLabel>{fullLabel}</ComposerContextLabel>
+          </>
+        )}
       </span>
     );
-    return (
-      <SharedTooltipTrigger render={lockedRow} label={activeEnvironment?.label ?? gt`Run on`} />
-    );
+    return <SharedTooltipTrigger render={lockedRow} label={fullLabel} />;
   }
 
   return (
@@ -128,22 +158,36 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
         }
         label={
           <>
-            {autoEnvironmentLabel ?? activeEnvironment?.label ?? gt`Run on`}
+            {autoEnvironmentLabel ?? fullLabel}
             {shortcutLabel ? ` · ${shortcutLabel}` : null}
           </>
         }
       >
-        {autoEnvironmentLabel ? (
-          <ScaleIcon className="size-3 shrink-0" aria-hidden="true" />
-        ) : (
-          <EnvironmentMachineIcon
-            kind={activeEnvironment?.machine ?? "server"}
-            className="size-3 shrink-0"
+        {isCustomMacFrontend && !autoEnvironmentLabel ? (
+          <DeviceBadge
+            environmentId={environmentId}
+            fallbackLabel={fullLabel}
+            fallbackMachine={activeEnvironment?.machine}
+            className="gap-1.5"
+            iconClassName="size-3"
+            renderLabel={renderComposerDeviceValue}
+            showTooltip={false}
           />
+        ) : (
+          <>
+            {autoEnvironmentLabel ? (
+              <ScaleIcon className="size-3 shrink-0" aria-hidden="true" />
+            ) : (
+              <EnvironmentMachineIcon
+                kind={activeEnvironment?.machine ?? "server"}
+                className="size-3 shrink-0"
+              />
+            )}
+            <ComposerContextLabel>
+              <SelectValue />
+            </ComposerContextLabel>
+          </>
         )}
-        <ComposerContextLabel>
-          <SelectValue />
-        </ComposerContextLabel>
       </SharedTooltipTrigger>
       <SelectPopup
         alignItemWithTrigger={false}
@@ -192,8 +236,21 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
                   }
                 >
                   <span className="flex w-full min-w-0 items-center gap-1.5">
-                    <EnvironmentMachineIcon kind={env.machine} className="size-3 shrink-0" />
-                    <span className="min-w-0 flex-1 truncate">{env.label}</span>
+                    {isCustomMacFrontend ? (
+                      <DeviceBadge
+                        environmentId={env.environmentId}
+                        fallbackLabel={env.label}
+                        fallbackMachine={env.machine}
+                        expanded
+                        className="flex-1"
+                        iconClassName="size-3"
+                      />
+                    ) : (
+                      <>
+                        <EnvironmentMachineIcon kind={env.machine} className="size-3 shrink-0" />
+                        <span className="min-w-0 flex-1 truncate">{env.label}</span>
+                      </>
+                    )}
                     <ProjectPinButton
                       name={env.label}
                       pinned={env.pinned === true}

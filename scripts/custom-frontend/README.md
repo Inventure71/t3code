@@ -84,6 +84,27 @@ socket. It stages that capability in the local build, so keep the folder
 private. The frontend renders standard Markdown while Gloss is unavailable.
 After enabling Gloss browser access, run the refresh command again.
 
+## Devices and agents
+
+In **Settings → Custom → Devices**, pick a color for each machine.
+Short names are assigned automatically and stay with the same device
+when its name changes. Switch off **Use device nicknames** to see full
+names while keeping your colors.
+
+Open **Agent map** beside sidebar search or from the command palette.
+Solid lines show delegated work, including work on another machine.
+Dashed lines show an independent thread when its launch message identifies
+the sender. Filters keep parent threads visible for context. Click a node to
+open its thread. A provider task without a separate thread opens its parent.
+
+Hover over a progress ring to see the current run’s checklist. The ring
+counts completed steps. It can change when an agent revises its plan.
+An activity icon means the agent is working without an available checklist.
+**Waiting for parent** means the coordinating agent can answer the question.
+
+In the **Lineage** menu choose **Open subagents in panel** to switch
+between **Tree** and **Status**, or choose **Legacy** for the original rows.
+
 ## Sidebar, attention, and stashes
 
 Use a group’s **chevron** to expand or collapse it. Click its **name or count**

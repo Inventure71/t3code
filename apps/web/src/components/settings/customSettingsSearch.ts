@@ -2,6 +2,20 @@ import { msg } from "gt-react";
 
 export const customSettingsSearch = [
   {
+    id: "custom-devices-nicknames",
+    title: msg("Use device nicknames"),
+    to: "/settings/custom",
+    searchTerms: [msg("Devices"), msg("machine host names short codes")],
+    customMacFrontendOnly: true,
+  },
+  {
+    id: "custom-devices-colors",
+    title: msg("Device icon colors"),
+    to: "/settings/custom",
+    searchTerms: [msg("Devices"), msg("machine host swatches reset")],
+    customMacFrontendOnly: true,
+  },
+  {
     id: "custom-sidebar-urgent",
     title: msg("Show Needs you section"),
     to: "/settings/custom",

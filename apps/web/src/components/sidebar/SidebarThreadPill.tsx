@@ -1,7 +1,8 @@
-import type { EnvironmentMachineKind } from "@t3tools/contracts";
+import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
 import type { ReactNode } from "react";
-import { FolderGit2Icon, FolderIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
+import { isCustomMacFrontend } from "../../customMacFrontend";
+import { DeviceBadge } from "../DeviceBadge";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -67,15 +68,13 @@ export function SidebarPillProvider({ provider }: { provider: SidebarProviderEnt
 export function SidebarThreadPill(props: {
   title: ReactNode;
   trailing: ReactNode;
+  environmentId: EnvironmentId;
   environmentLabel: string | null;
   environmentMachine: EnvironmentMachineKind;
-  checkout?: { label: string; name: string | null; kind: "worktree" | "checkout" } | null;
   pullRequest?: ReactNode;
   provider?: ReactNode;
   working?: ReactNode;
 }) {
-  const lineage = props.checkout !== undefined;
-  const CheckoutIcon = props.checkout?.kind === "worktree" ? FolderGit2Icon : FolderIcon;
   const provider = props.provider ? (
     <span data-sidebar-pill-provider="" className="flex items-center">
       {props.provider}
@@ -88,29 +87,23 @@ export function SidebarThreadPill(props: {
       className="size-3.5 shrink-0 text-icon-muted"
     />
   );
-  const device = props.environmentLabel ? (
-    lineage ? (
-      <span
-        data-sidebar-pill-device=""
-        className="flex shrink-0"
-        role="img"
-        aria-label={props.environmentLabel}
-      >
-        {deviceIcon}
-      </span>
-    ) : (
-      <SharedTooltipTrigger
-        render={<span data-sidebar-pill-device="" className="flex min-w-0 items-center gap-1" />}
-        label={props.environmentLabel}
-      >
-        {deviceIcon}
-        <span className="overflow-hidden text-clip whitespace-nowrap">
-          {props.environmentLabel}
-        </span>
-      </SharedTooltipTrigger>
-    )
+  const device = isCustomMacFrontend ? (
+    <span data-sidebar-pill-device="" className="flex min-w-0">
+      <DeviceBadge
+        environmentId={props.environmentId}
+        fallbackLabel={props.environmentLabel ?? undefined}
+        fallbackMachine={props.environmentMachine}
+      />
+    </span>
+  ) : props.environmentLabel ? (
+    <SharedTooltipTrigger
+      render={<span data-sidebar-pill-device="" className="flex min-w-0 items-center gap-1" />}
+      label={props.environmentLabel}
+    >
+      {deviceIcon}
+      <span className="overflow-hidden text-clip whitespace-nowrap">{props.environmentLabel}</span>
+    </SharedTooltipTrigger>
   ) : null;
-  const detailsProvider = lineage ? null : provider;
   return (
     <div
       data-sidebar-thread-pill=""
@@ -120,7 +113,6 @@ export function SidebarThreadPill(props: {
     >
       <div data-sidebar-pill-title="" className="flex h-6 min-w-0 items-center gap-1.5">
         {props.title}
-        {lineage && provider ? <span className="ms-auto shrink-0">{provider}</span> : null}
         {props.trailing}
       </div>
       <div
@@ -128,21 +120,14 @@ export function SidebarThreadPill(props: {
         className="flex h-4 min-w-0 items-center gap-1.5 text-secondary-label text-xs"
       >
         {device}
-        {props.checkout ? (
-          <span data-sidebar-pill-checkout="" className="flex min-w-0 items-center gap-1">
-            <CheckoutIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
-            <span className="sr-only">{props.checkout.label}</span>
-            {props.checkout.name ? <span className="truncate">{props.checkout.name}</span> : null}
-          </span>
-        ) : null}
         {props.pullRequest ? (
           <span data-sidebar-pill-pr="" className="flex shrink-0 items-center">
             {props.pullRequest}
           </span>
         ) : null}
-        {detailsProvider || props.working ? (
+        {provider || props.working ? (
           <span className="ms-auto flex shrink-0 items-center gap-1.5">
-            {detailsProvider}
+            {provider}
             {props.working ? (
               <span data-sidebar-pill-working="" className="whitespace-nowrap [&_svg]:size-3.5">
                 {props.working}

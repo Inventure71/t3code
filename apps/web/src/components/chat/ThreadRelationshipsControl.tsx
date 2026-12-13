@@ -1,3 +1,4 @@
+import { useAgentChildren } from "../../state/customAgents";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
@@ -16,6 +17,8 @@ import {
   LineagePillButton,
 } from "./ThreadLineagePills";
 import {
+  childAgentRequest,
+  childAgentStatus,
   deriveLineagePills,
   type LineagePillNode,
   buildLineageAgentRows,
@@ -26,7 +29,11 @@ import {
 import { SectionHeaderStatus } from "../ui/collapsible-section-header";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import {
   deriveWorkflowGroups,
   projectedSubagentsToRuntime,
@@ -44,7 +51,10 @@ import {
   type ThreadRelationshipEdge,
   type ThreadRelationshipWalkRow,
 } from "@t3tools/client-runtime/state/thread-relationships";
-import { partitionProjectionSubagents } from "@t3tools/client-runtime/state/thread-subagents";
+import {
+  normalizeSubagentStatus,
+  partitionProjectionSubagents,
+} from "@t3tools/client-runtime/state/thread-subagents";
 import {
   canDetachThreadProviderSession,
   resolveLatestMergeBackRun,
@@ -88,8 +98,8 @@ import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import { useLinkedThreadOpener } from "../../state/linkedThreadView";
 import {
   useProjects,
+  useProject,
   useDescendantSubagentShells,
-  useChildThreadInputs,
   useQuietThreadProjection,
   useQuietThreadShell,
   useThreadRelationshipShells,
@@ -111,7 +121,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { AgentElapsed } from "./AgentElapsed";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import { ThreadLineageWorkflowRow } from "./ThreadLineageWorkflowRow";
-import { reconcileProjectedSubagent } from "./threadSubagentsPanel.logic";
+import { reconcileProjectedSubagent, toSubagentElapsedInput } from "./threadSubagentsPanel.logic";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { openSideThread, resolveThreadOpenRoute } from "../../lib/sideChatPane";
@@ -354,12 +364,19 @@ function RemoteSubagentRow(props: {
   readonly compact?: boolean;
   readonly contextOnly?: boolean | undefined;
   readonly request?: LineageHumanRequest | null | undefined;
+  readonly providers?: ReadonlyArray<ServerProvider> | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
   const { remoteChild } = props.agent;
   const childRef = scopeThreadRef(remoteChild.environmentId, remoteChild.threadId);
   const child = useQuietThreadShell(childRef);
+  const childThread = child?.source;
+  const project = useProject(
+    props.compact && childThread
+      ? scopeProjectRef(remoteChild.environmentId, childThread.projectId)
+      : null,
+  );
   const connected = useEnvironment(remoteChild.environmentId)?.connection.phase === "connected";
   const titles = useEnvironmentQuery(
     connected && child === null
@@ -370,6 +387,8 @@ function RemoteSubagentRow(props: {
       : null,
   );
   const status = props.agent.status;
+  const pillStatus = childAgentStatus(status, childThread);
+  const request = childThread ? childAgentRequest(childThread) : (props.request ?? null);
   const failed = status === "failed";
   const timing = {
     status,
@@ -377,6 +396,8 @@ function RemoteSubagentRow(props: {
     completedAt: props.agent.completedAt ? DateTime.formatIso(props.agent.completedAt) : null,
   };
   const showElapsed = !failed && deriveSubagentElapsedMs(timing, 0) !== null;
+  const providerId = childThread?.modelSelection.instanceId ?? props.agent.providerInstanceId;
+  const compactProvider = props.providers?.find((provider) => provider.instanceId === providerId);
   const title = relationshipThreadTitle({
     title: child?.title ?? titles.data?.[childRef.threadId] ?? props.agent.title ?? gt`Subagent`,
     isSubagent: true,
@@ -396,9 +417,9 @@ function RemoteSubagentRow(props: {
           render={
             props.compact ? (
               <LineagePillButton
-                status={status}
+                status={pillStatus}
                 contextOnly={props.contextOnly}
-                request={props.request ?? null}
+                request={request}
                 {...(opener ? trigger(opener.open, { panel: opener.mode === "linked" }) : {})}
               />
             ) : (
@@ -415,14 +436,19 @@ function RemoteSubagentRow(props: {
             <LineagePillContent
               environmentId={remoteChild.environmentId}
               fallbackLabel={remoteChild.label}
-              thread={child?.source}
+              thread={childThread}
+              projectRoot={project?.workspaceRoot}
+              threadRef={childRef}
               title={title}
-              status={status}
-              request={props.request ?? null}
+              status={pillStatus}
+              request={request}
               contextOnly={props.contextOnly}
-              elapsed={showElapsed ? <AgentElapsed agent={timing} compact /> : null}
+              timing={timing}
               provider={
-                <LineagePillProvider driver={props.provider?.driver} provider={props.provider} />
+                <LineagePillProvider
+                  driver={compactProvider?.driver ?? props.agent.driver}
+                  provider={compactProvider}
+                />
               }
             />
           ) : (
@@ -606,7 +632,7 @@ export function ThreadRelationshipsPanel(props: {
   const [lineageView, setLineageView] = useState<LineageView>("active");
   const compact = isCustomMacFrontend && lineageView !== "legacy";
   const descendants = useDescendantSubagentShells(compact && props.showLineage ? ref : null);
-  const childInputs = useChildThreadInputs(isCustomMacFrontend && props.showLineage ? ref : null);
+  const childInputs = useAgentChildren(isCustomMacFrontend && props.showLineage ? ref : null);
   const hiddenKeys = useHiddenThreadKeys();
   const hidingAnywhere = useAnyEnvironmentHiding();
   const allProjects = useProjects();
@@ -993,6 +1019,7 @@ export function ThreadRelationshipsPanel(props: {
       (isParent && threadId === parentRef?.threadId
         ? (node?.thread?.activityRunStatus ?? parentNativeStatus)
         : undefined) ?? threadRelationshipRowStatus(graph, { threadId, edge });
+    const pillStatus = childAgentStatus(rowStatus, childThread);
     const RelationshipIcon = isParent
       ? CornerLeftUpIcon
       : isSubagent
@@ -1129,13 +1156,15 @@ export function ThreadRelationshipsPanel(props: {
         ) : null}
       </>
     );
-    const timing = agent ?? {
-      status: rowStatus === "waiting" ? ("waiting" as const) : ("running" as const),
-      startedAt: childThread?.activityRunStartedAt
-        ? DateTime.formatIso(childThread.activityRunStartedAt)
-        : null,
-      completedAt: null,
-    };
+    const pillTiming =
+      agent ??
+      toSubagentElapsedInput({
+        status: normalizeSubagentStatus(rowStatus),
+        startedAt:
+          childThread?.activityRunStartedAt ??
+          (childThread?.latestRunCompletedAt ? (childThread.latestRunStartedAt ?? null) : null),
+        completedAt: childThread?.latestRunCompletedAt ?? null,
+      });
     const relationshipLink = (
       <Tooltip>
         <TooltipTrigger
@@ -1143,7 +1172,7 @@ export function ThreadRelationshipsPanel(props: {
           render={
             pill ? (
               <LineagePillButton
-                status={rowStatus}
+                status={pillStatus}
                 contextOnly={contextOnly}
                 request={request}
                 className={workflowGroup ? "flex-1" : undefined}
@@ -1161,18 +1190,16 @@ export function ThreadRelationshipsPanel(props: {
         >
           {pill ? (
             <LineagePillContent
-              environmentId={
-                agent?.origin === "provider_native" && childThread === null
-                  ? null
-                  : props.environmentId
-              }
+              environmentId={props.environmentId}
               thread={childThread}
-              parentThread={currentThread ?? undefined}
+              projectRoot={project?.workspaceRoot}
+              threadRef={scopeThreadRef(props.environmentId, threadId)}
               title={threadTitle}
-              status={rowStatus}
+              status={pillStatus}
               request={request}
               contextOnly={contextOnly}
-              elapsed={<AgentElapsed agent={timing} compact />}
+              reserveAction={Boolean(canStop) && !workflowGroup}
+              timing={pillTiming}
               provider={
                 <LineagePillProvider
                   driver={providerDriver}
@@ -1226,13 +1253,7 @@ export function ThreadRelationshipsPanel(props: {
       <Wrapper
         key={threadId}
         className={
-          pill
-            ? cn(
-                "group relative min-w-0",
-                canStop &&
-                  "hover:[&_[data-sidebar-pill-provider]]:opacity-0 focus-within:[&_[data-sidebar-pill-provider]]:opacity-0 pointer-coarse:[&_[data-sidebar-pill-provider]]:opacity-0",
-              )
-            : "group relative flex h-8 items-center rounded-lg"
+          pill ? "group relative min-w-0" : "group relative flex h-8 items-center rounded-lg"
         }
       >
         {isMergeTarget ? (
@@ -1325,6 +1346,7 @@ export function ThreadRelationshipsPanel(props: {
           compact
           contextOnly={contextOnly}
           request={request}
+          providers={providersByEnvironment.get(row.remote.remoteChild.environmentId)}
           provider={providersByEnvironment
             .get(row.remote.remoteChild.environmentId)
             ?.find((entry) => entry.instanceId === row.remote.providerInstanceId)}
@@ -1355,12 +1377,13 @@ export function ThreadRelationshipsPanel(props: {
             }
           >
             <LineagePillContent
-              environmentId={null}
+              environmentId={props.environmentId}
+              threadRef={null}
               title={title}
               status={agent.status}
               request={request}
               contextOnly={contextOnly}
-              elapsed={<AgentElapsed agent={timing} compact />}
+              timing={timing}
               provider={
                 <LineagePillProvider
                   driver={agent.driver}

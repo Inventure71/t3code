@@ -18,6 +18,8 @@ import { MessageSquareIcon } from "lucide-react";
 import { createContext, use, useState } from "react";
 import { useGT, useMessages } from "gt-react";
 
+import { isCustomMacFrontend } from "../customMacFrontend";
+import { useDeviceIdentity } from "../deviceIdentity";
 import {
   applyProviderInstanceSettings,
   deriveProviderInstanceEntries,
@@ -85,25 +87,39 @@ function PaletteThreadPullRequestNumber({ thread }: { thread: SidebarThreadSumma
 
 function useConnectedThreadSearch(query: string) {
   const { environments } = useEnvironments();
-  const { projectEnvironmentLocationById } = useEnvironmentLookups();
+  const { labels } = usePaletteThreadEnvironmentLabels();
   const environmentIds: ReadonlyArray<EnvironmentId> = environments
     .filter((environment) => environment.connection.phase === "connected")
     .map((environment) => environment.environmentId);
-  // The palette matches environment names when there are several; older rows must match the same.
   const environmentLabels =
-    environments.length > 1
-      ? Object.fromEntries(
-          environmentIds.flatMap((environmentId) => {
-            const label = projectEnvironmentLocationById.get(environmentId)?.label;
-            return label === undefined || label === null ? [] : [[environmentId, label]];
-          }),
-        )
-      : undefined;
+    labels === undefined
+      ? undefined
+      : Object.fromEntries(
+          environmentIds.flatMap((id) => (labels[id] === undefined ? [] : [[id, labels[id]]])),
+        );
   return useThreadSearch(
     environmentIds,
     query,
     environmentLabels === undefined ? {} : { environmentLabels },
   );
+}
+
+function usePaletteThreadEnvironmentLabels() {
+  const { environmentLabelById, projectEnvironmentLocationById } = useEnvironmentLookups();
+  const assignments = useDeviceIdentity((state) => (state.useNicknames ? state.assignments : null));
+  const labels = isCustomMacFrontend
+    ? Object.fromEntries(
+        Array.from(environmentLabelById, ([id, label]) => {
+          const nickname = assignments?.[id]?.nickname;
+          return [id, nickname ? `${label} ${nickname}` : label];
+        }),
+      )
+    : projectEnvironmentLocationById.size > 1
+      ? Object.fromEntries(
+          Array.from(projectEnvironmentLocationById, ([id, location]) => [id, location.label]),
+        )
+      : undefined;
+  return { labels, projectEnvironmentLocationById };
 }
 
 type PaletteActiveThread = {
@@ -123,17 +139,17 @@ function useThreadActionItems(input: {
   const messages = useMessages();
   const gt = useGT();
   const threads = useVisibleThreadShells();
-  const { environments } = useEnvironments();
-  const { projectEnvironmentLocationById } = useEnvironmentLookups();
+  const { labels: environmentLabels, projectEnvironmentLocationById } =
+    usePaletteThreadEnvironmentLabels();
   const providerEntryByEnvironmentAndInstanceId = useProviderEntryByEnvironmentAndInstanceId();
   const { projectByKey } = useProjectLookups();
   return buildThreadActionItems(
     {
       threads,
-      ...(environments.length > 1
+      ...(environmentLabels !== undefined
         ? {
             environmentLabelOf: (thread: (typeof threads)[number]) =>
-              projectEnvironmentLocationById.get(thread.environmentId)?.label ?? null,
+              environmentLabels[thread.environmentId] ?? null,
           }
         : {}),
       ...(activeThread ? { activeThread } : {}),
@@ -157,6 +173,7 @@ function useThreadActionItems(input: {
           <ThreadCommandSubtitle
             project={projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null}
             projectTitle={projectTitle ?? null}
+            environmentId={thread.environmentId}
             environmentLabel={
               projectEnvironmentLocationById.get(thread.environmentId)?.label ??
               gt({ context: "machine location" })`Remote`
