@@ -1,3 +1,5 @@
+import { useLockdown } from "../../customFocus";
+import { LockdownHeader } from "../LockdownGuard";
 import { useGT } from "gt-react";
 import { isCustomMacFrontend } from "../../customMacFrontend";
 import { openAgentMap } from "../agentMapStore";
@@ -55,6 +57,8 @@ export function SidebarThreadHeader({
 }: SidebarThreadHeaderProps) {
   const gt = useGT();
   const history = useSearchQueryHistoryStore();
+  const pinned = useLockdown();
+  if (pinned) return <LockdownHeader target={pinned} />;
   const resultsVisible = isSearching && searchResultCount > 0;
   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
   const activeResultExists = resultsVisible && activeSearchResultIndex < searchResultCount;

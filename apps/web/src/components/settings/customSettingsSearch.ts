@@ -25,7 +25,7 @@ export const customSettingsSearch = [
   {
     id: "custom-focus",
     title: msg("Focus mode"),
-    searchTerms: [msg("Sidebar"), msg("Ripple"), msg("Lock Focus"), msg("Focus timer")],
+    searchTerms: [msg("Sidebar"), msg("Ripple"), msg("Lockdown"), msg("Focus timer")],
     to: "/settings/custom",
     customMacFrontendOnly: true,
   },

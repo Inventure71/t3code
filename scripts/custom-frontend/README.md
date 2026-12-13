@@ -103,7 +103,8 @@ by default. A message observed between those threads restarts the clock.
 **All connections** reveals the original links. **Delegations only** hides
 launches. A start date means no later message has been observed locally.
 
-Hover over a progress ring to see the current run’s checklist. The ring
+Hover over a progress ring to see its checklist. A dashed track marked
+**Previous run** shows the last unfinished list while the new run has none. The ring
 counts completed steps. It can change when an agent revises its plan.
 An activity icon means the agent is working without an available checklist.
 **Waiting for parent** means the coordinating agent can answer the question.
@@ -161,13 +162,21 @@ opening a request there keeps your original project in the sidebar.
 In **Settings → Custom → Focus**, choose **Current thread** for a single
 conversation or **All active work** to include running threads across
 projects. You can also turn off sidebar filtering, dim Ripple, hide
-intermediate work and emphasize replies and the composer.
+successful tool calls and emphasize replies and the composer.
 
-Click the timer beside Focus to lock it or add time. The lock survives
-a restart. By default Focus stays on when the timer ends. Configure the
-timer before starting a lock. If you enabled emergency unlock, hold the
-button in the timer menu for 15 seconds. The title bar keeps your prompt
-visible in Focus even when you jump back to it.
+Right-click the Focus button or press Shift+F10 with it selected. Choose
+**Focus** for a filtered sidebar or **Lockdown** to stay in this thread.
+Lockdown turns off global search, the command palette, Agent map, side
+chats and new threads. You can still answer **Needs you** requests.
+Use **Locked thread** to return.
+
+Choose **Use without timer** for either mode, or choose a duration to
+prevent leaving or changing the mode until time runs out. Right-click
+again to extend it. A timer survives restarts. By default the selected
+mode stays on after expiry, and you can turn it off with ⌘⌥F.
+If you enabled emergency unlock before starting, hold its button for
+15 seconds. Both modes keep your prompt visible in the title bar and
+respect your conversation visibility setting.
 
 When your message scrolls out of view, click its preview in the title bar
 to jump back. In narrow windows, hover over the return arrow to read the

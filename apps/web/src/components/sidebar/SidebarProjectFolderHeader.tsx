@@ -1,3 +1,4 @@
+import { useLockdown } from "../../customFocus";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
@@ -53,6 +54,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   ) => void;
 }) {
   const gt = useGT();
+  const pinned = useLockdown();
   const m = useMessages();
   const { group, collapsed, hiddenThreads } = props;
   const rowId = sidebarFolderRowId(group.projectKey);
@@ -139,6 +141,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
               data-sidebar-action-for={rowId}
               size="icon-xs"
               variant="ghost-muted"
+              disabled={!!pinned}
               aria-label={gt`New thread in ${{ project: group.displayName }}`}
               onClick={() => props.onNewThread(group)}
             />

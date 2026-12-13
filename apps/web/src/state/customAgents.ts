@@ -1,3 +1,4 @@
+import { findLatestTaskList } from "../session-logic";
 import { useAtomValue } from "@effect/atom-react";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { createEnvironmentRpcQueryAtomFamily } from "@t3tools/client-runtime/state/runtime";
@@ -22,7 +23,23 @@ export function currentAgentPlan(plans: readonly OrchestrationV2PlanArtifact[], 
   return plan?.kind === "todo_list" && plan.steps.length ? plan : null;
 }
 
-// Linked machines don't keep background transcripts live. Request only plans and coalesce bursts of new tool items.
+export function progressChecklist(
+  projection: NonNullable<Parameters<typeof findLatestTaskList>[0]>,
+  runId: RunId,
+) {
+  const plan = currentAgentPlan(projection.plans, runId);
+  if (plan) return { plan, previous: false };
+  if (projection.plans.some((p) => p.kind === "todo_list" && p.runId === runId)) return null;
+  const latest = findLatestTaskList(projection);
+  if (
+    !latest ||
+    latest.status === "completed" ||
+    !latest.steps.some((step) => step.status === "running" || step.status === "pending")
+  )
+    return null;
+  return { plan: latest, previous: true };
+}
+// Linked machines need run ordinals to order checklists, but never a transcript.
 const remotePlans = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "custom-agent-plans",
   tag: ORCHESTRATION_V2_WS_METHODS.getThreadProjection,
@@ -41,22 +58,25 @@ const planForThread = Atom.family((key: string) => {
   const ref = parseThreadKey(key);
   return Atom.make((get) => {
     const shell = get(environmentThreadShells.quietThreadShellAtom(ref));
-    const runId = shell?.source.activeRunId;
-    if (!runId || (shell.connectionPhase && shell.connectionPhase !== "connected")) return null;
+    const runId =
+      shell?.source.activeRunId ??
+      (shell?.source.activityRunStatus === "running" ? shell.source.latestRunId : null);
+    if (!shell || !runId || (shell.connectionPhase && shell.connectionPhase !== "connected"))
+      return null;
     // A status icon must never start a full history stream over a remote connection.
     const kept = get(runningThreadKeepAliveAtom).get(ref.environmentId)?.has(ref.threadId);
-    const plans = kept
-      ? get(environmentThreadDetails.quietThreadAtom(ref))?.projection.plans
+    const projection = kept
+      ? get(environmentThreadDetails.quietThreadAtom(ref))?.projection
       : AsyncResult.getOrElse(
           get(
             remotePlans({
               environmentId: ref.environmentId,
-              input: { threadId: ref.threadId, fields: ["plans"] },
+              input: { threadId: ref.threadId, fields: ["plans", "runs"] },
             }),
           ),
           () => null,
-        )?.plans;
-    return plans ? currentAgentPlan(plans, runId) : null;
+        );
+    return projection ? progressChecklist(projection, runId) : null;
   }).pipe(Atom.setIdleTTL(0));
 });
 

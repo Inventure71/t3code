@@ -26,7 +26,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import { flushSync } from "react-dom";
-import { FocusButton } from "../CustomWorkspace";
+import { FocusButton } from "../FocusTimer";
 import { ReadingSlot } from "./ReadingTools";
 import { isCustomMacFrontend } from "../../customMacFrontend";
 import { isTrailingDoubleClick } from "../Sidebar.logic";
@@ -456,7 +456,7 @@ export const ChatHeader = memo(function ChatHeader({
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {isCustomMacFrontend && <ReadingSlot />}
-      {isCustomMacFrontend && <FocusButton />}
+      {isCustomMacFrontend && <FocusButton thread={activeThreadRef} />}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );

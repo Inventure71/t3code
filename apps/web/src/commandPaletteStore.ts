@@ -1,3 +1,4 @@
+import { blockDuringLockdown } from "./customFocus";
 import { useEffect, useLayoutEffect } from "react";
 import { create } from "zustand";
 
@@ -22,6 +23,7 @@ let returnFocus: { element: HTMLElement | null; href: string; focusRequest: numb
 export function dispatchCommandPalette(action: CommandPaletteUiAction): void {
   const state = useCommandPaletteStore.getState();
   const next = reduceCommandPaletteUiState(state, action);
+  if (next.open && blockDuringLockdown()) return;
   if (!state.open && next.open) {
     // The workspace turns inert before the popup mounts, which blurs the opener.
     returnFocus = {

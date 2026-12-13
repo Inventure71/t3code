@@ -1,17 +1,35 @@
+import { ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect, useSyncExternalStore } from "react";
 import * as Schema from "effect/Schema";
 import { isCustomMacFrontend } from "./customMacFrontend";
 import { readCustomFrontendPreferences } from "./customFrontendPreferences";
 import {
   readLocalStorageValue,
+  useLocalStorage,
   subscribeLocalStorageKey,
   writeLocalStorageValue,
 } from "./hooks/useLocalStorage";
 
 const key = "t3code:focus-session:v1";
-// Zero is off, -1 is ordinary Focus, positive values are absolute lock deadlines.
-const read = () => (isCustomMacFrontend ? readLocalStorageValue(key, 0, Schema.Int) : 0);
-const save = (value: number) => writeLocalStorageValue(key, value, 0, Schema.Int);
+// Keep existing numeric Focus deadlines readable. Lockdown also pins a specific thread.
+const Anchor = Schema.Struct({ ...ScopedThreadRef.fields, draftId: Schema.NullOr(Schema.String) });
+export type LockTarget = typeof Anchor.Type;
+const Session = Schema.Union([Schema.Int, Schema.Struct({ until: Schema.Int, target: Anchor })]);
+const session = () => (isCustomMacFrontend ? readLocalStorageValue(key, 0, Session) : 0);
+const deadline = (s: typeof Session.Type) => (typeof s === "number" ? s : s.until);
+const read = () => deadline(session());
+function save(until: number, target: LockTarget | null = null) {
+  writeLocalStorageValue(key, until && target ? { until, target } : until, 0, Session);
+}
+export function useLockdown() {
+  const [s] = useLocalStorage(key, 0, Session);
+  return isCustomMacFrontend && typeof s !== "number" ? s.target : null;
+}
+export function blockDuringLockdown() {
+  if (typeof session() === "number") return false;
+  window.dispatchEvent(new Event("t3:lockdown-blocked"));
+  return true;
+}
 const subscribe = (fn: () => void) => subscribeLocalStorageKey(key, fn);
 export function useFocusSession() {
   return useSyncExternalStore(subscribe, read, () => 0);
@@ -19,10 +37,21 @@ export function useFocusSession() {
 export function useFocusMode() {
   return useFocusSession() !== 0;
 }
-export function lockFocus(minutes: number) {
-  if (!isCustomMacFrontend || !Number.isInteger(minutes) || minutes < 1 || minutes > 1440) return;
+export function startFocus(target: LockTarget | null, minutes?: number) {
+  if (!isCustomMacFrontend) return;
+  const existing = session();
   const now = Date.now();
-  save(Math.max(now, read()) + minutes * 60000);
+  const current = deadline(existing);
+  if (current > now) {
+    if (minutes === undefined) return;
+    target = typeof existing === "number" ? null : existing.target;
+  }
+  if (minutes === undefined) {
+    save(-1, target);
+    return;
+  }
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) return;
+  save(Math.max(now, current) + minutes * 60000, target);
 }
 export function toggleFocus() {
   if (!isCustomMacFrontend) return;
@@ -32,7 +61,7 @@ export function toggleFocus() {
     return;
   }
   const prefs = readCustomFrontendPreferences();
-  if (!current && prefs.focusAutoLock) lockFocus(prefs.focusMinutes);
+  if (!current && prefs.focusAutoLock) startFocus(null, prefs.focusMinutes);
   else save(current ? 0 : -1);
 }
 export function emergencyUnlock(until: number) {
@@ -53,7 +82,8 @@ export function useFocusExpiry(onEnd: () => void, onBlocked: () => void) {
         return;
       }
       const prefs = readCustomFrontendPreferences();
-      save(prefs.focusKeep ? -1 : 0);
+      const stored = session();
+      save(prefs.focusKeep ? -1 : 0, typeof stored === "number" ? null : stored.target);
       if (prefs.focusNotify) onEnd();
     }
     check();

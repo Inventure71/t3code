@@ -1,3 +1,4 @@
+import { useLockdown } from "../../customFocus";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadGroups } from "@t3tools/client-runtime/state/thread-groups";
@@ -401,6 +402,7 @@ export function SidebarThreadGroup(props: {
   const pinnable = !settled && !snoozed;
   const m = useMessages();
   const [presets, setPresets] = useState<readonly SnoozePreset[]>([]);
+  const pinnedThread = useLockdown();
   const [destinations, setDestinations] = useState<readonly ThreadGroupDestination[]>([]);
   const { environmentId } = members[0]!;
   const [menuOpen, setMenuOpen] = useState(false);
@@ -658,7 +660,7 @@ export function SidebarThreadGroup(props: {
               }
             : {})}
         >
-          {destinations.length > 1 ? (
+          {pinnedThread ? null : destinations.length > 1 ? (
             <MenuSub>
               <MenuSubTrigger>
                 <SquarePenIcon />

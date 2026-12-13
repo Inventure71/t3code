@@ -654,7 +654,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const [customOptions] = useCustomFrontendPreferences();
   const focused = useFocusMode();
   const preferredToolCallVisibility =
-    focused && customOptions.focusTools ? "zen" : preferredVisibility;
+    focused && customOptions.focusTools && preferredVisibility === "showAll"
+      ? "hideSuccessful"
+      : preferredVisibility;
   const screenReaderAnnouncements = useClientSettings(
     (settings) => settings.screenReaderAnnouncements,
   );

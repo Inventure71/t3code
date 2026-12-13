@@ -14,11 +14,14 @@ export function AgentProgress({
   showCount?: boolean | undefined;
 }) {
   const gt = useGT();
-  const plan = useAgentPlan(threadRef);
-  if (!plan) return children;
+  const result = useAgentPlan(threadRef);
+  if (!result) return children;
+  const { plan, previous } = result;
   const total = plan.steps.length;
   const done = plan.steps.filter((step) => step.status === "completed").length;
-  const label = gt`Tasks ${{ done }}/${{ total }}`;
+  const label = previous
+    ? gt`Previous run · Tasks ${{ done }}/${{ total }}`
+    : gt`Tasks ${{ done }}/${{ total }}`;
   return (
     <SharedTooltipTrigger
       label={
@@ -66,7 +69,13 @@ export function AgentProgress({
         stroke="currentColor"
         strokeWidth="2.25"
       >
-        <circle cx="8" cy="8" r="6.5" opacity=".28" />
+        <circle
+          cx="8"
+          cy="8"
+          r="6.5"
+          opacity=".28"
+          strokeDasharray={previous ? "2 2" : undefined}
+        />
         {done > 0 && (
           <circle
             cx="8"

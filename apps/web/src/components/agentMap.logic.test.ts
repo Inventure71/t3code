@@ -12,7 +12,7 @@ import {
 } from "@t3tools/contracts";
 import { expect, it } from "vite-plus/test";
 import { makeStreamingTimelineFixture, makeThreadFixture } from "../test-fixtures";
-import { currentAgentPlan } from "../state/customAgents";
+import { currentAgentPlan, progressChecklist } from "../state/customAgents";
 import {
   filterConnections,
   collectAgents,
@@ -157,4 +157,21 @@ it("shows only the current run's last usable checklist and respects a cleared pl
   expect(currentAgentPlan([{ ...plan, status: "superseded" }], runId)).toBeNull();
   expect(currentAgentPlan([plan, { ...plan, steps: [] }], runId)).toBeNull();
   expect(currentAgentPlan([plan, { ...plan, runId: RunId.make("past") }], runId)).toBe(plan);
+  const later = RunId.make("later");
+  const unfinished = { ...plan, steps: [{ id: "1", text: "Build", status: "running" as const }] };
+  const runs = [
+    { id: runId, ordinal: 1 },
+    { id: later, ordinal: 2 },
+  ];
+  expect(progressChecklist({ plans: [unfinished], runs }, later)).toEqual({
+    plan: unfinished,
+    previous: true,
+  });
+  expect(progressChecklist({ plans: [plan], runs }, later)).toBeNull();
+  expect(
+    progressChecklist({ plans: [unfinished, { ...plan, runId: later, steps: [] }], runs }, later),
+  ).toBeNull();
+  expect(
+    progressChecklist({ plans: [{ ...plan, runId: later }, unfinished], runs }, later)?.previous,
+  ).toBe(false);
 });

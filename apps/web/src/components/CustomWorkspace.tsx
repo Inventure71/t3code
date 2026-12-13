@@ -1,15 +1,18 @@
 import { LimitObserver } from "./usage/QuotaForecast";
-import { FocusTimer } from "./FocusTimer";
+import { LockdownGuard } from "./LockdownGuard";
 import { toastManager } from "./ui/toast";
-import { useFocusExpiry } from "../customFocus";
 import { lazy, Suspense, useEffect } from "react";
 import { useAgentMap } from "./agentMapStore";
 import { useGT } from "gt-react";
-import { FocusIcon } from "lucide-react";
 import { useCustomFrontendPreferences } from "../customFrontendPreferences";
-import { nextAttention, toggleFocus, useFocusMode, useFocusSession } from "../customFocus";
-import { Toggle } from "./ui/toggle";
-import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import {
+  nextAttention,
+  toggleFocus,
+  useFocusMode,
+  useLockdown,
+  useFocusExpiry,
+} from "../customFocus";
+
 import { DeviceIdentitySync } from "./DeviceBadge";
 import "./customWorkspace.css";
 
@@ -24,39 +27,6 @@ function AgentMapHost() {
   ) : null;
 }
 
-export function FocusButton() {
-  const gt = useGT();
-  const active = useFocusMode();
-  const locked = useFocusSession() > 0;
-  const label = locked ? gt`Focus locked` : active ? gt`Exit Focus mode` : gt`Focus mode`;
-  return (
-    <>
-      <SharedTooltipTrigger
-        label={label + "  ⌘⌥F"}
-        render={
-          <Toggle
-            size="sm"
-            variant="ghost"
-            aria-label={label}
-            pressed={active}
-            aria-keyshortcuts="Meta+Alt+F"
-            onContextMenu={(event) => {
-              event.preventDefault();
-              event.currentTarget.parentElement
-                ?.querySelector<HTMLButtonElement>("[data-focus-timer]")
-                ?.click();
-            }}
-            onPressedChange={toggleFocus}
-          />
-        }
-      >
-        <FocusIcon aria-hidden="true" className={active ? "[&_circle]:fill-current" : undefined} />
-      </SharedTooltipTrigger>
-      <FocusTimer />
-    </>
-  );
-}
-
 export function CustomWorkspace() {
   const gt = useGT();
   useFocusExpiry(
@@ -65,6 +35,7 @@ export function CustomWorkspace() {
   );
   const [prefs] = useCustomFrontendPreferences();
   const active = useFocusMode();
+  const target = useLockdown();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scope temporary visual overrides and keyboard handling to the mounted desktop workspace
   useEffect(() => {
     const root = document.documentElement;
@@ -136,7 +107,7 @@ export function CustomWorkspace() {
     <>
       <DeviceIdentitySync />
       <LimitObserver />
-      <AgentMapHost />
+      {target ? <LockdownGuard target={target} /> : <AgentMapHost />}
     </>
   );
 }

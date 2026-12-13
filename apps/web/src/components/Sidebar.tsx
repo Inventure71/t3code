@@ -3,7 +3,7 @@ import {
   attentionNavigationForThread,
   type AttentionEntry,
 } from "../threadAttention";
-import { useFocusMode } from "../customFocus";
+import { useFocusMode, useLockdown } from "../customFocus";
 import { resolveUrgentThreadRequest } from "../threadAttention";
 import { rememberGroupVisit } from "./sidebar/groupSmartPreferences";
 import {
@@ -1272,11 +1272,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     settings: projectGroupingSettings,
     canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
   });
-  const isSearchingThreads = threadSearchQuery.trim().length > 0;
+  const pinned = useLockdown();
+  if (pinned && threadSearchQuery) setThreadSearchQuery("");
+  const isSearchingThreads = !pinned && threadSearchQuery.trim().length > 0;
   const threads = useQuietThreadShells(isSearchingThreads);
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const focusMode = useFocusMode();
-  const focusSidebar = focusMode && customPreferences.focusSidebar && !isSearchingThreads;
+  const filterFocus = !!pinned || (focusMode && customPreferences.focusSidebar);
+  const focusSidebar = filterFocus && !isSearchingThreads;
   const allListedThreads =
     promotingDraftThreadKeys.length === 0
       ? threads
@@ -1294,12 +1297,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : undefined;
   const { listedThreads, focusProjects, onlyDraft } = useFocusedSidebar({
     threads: allListedThreads,
-    enabled: focusMode && customPreferences.focusSidebar,
-    scope: customPreferences.focusScope,
-    thread: routeRowThreadKey,
+    enabled: filterFocus,
+    scope: pinned ? "thread" : customPreferences.focusScope,
+    thread: pinned
+      ? scopedThreadKey(resolveListedAncestorThreadRef(pinned, threads))
+      : routeRowThreadKey,
     draft: routeDraftThread,
-    draftId: routeTarget?.kind === "draft" ? routeTarget.draftId : null,
-    visitingRequest: routeAttention !== undefined,
+    draftId: pinned ? pinned.draftId : routeTarget?.kind === "draft" ? routeTarget.draftId : null,
+    visitingRequest: !pinned && routeAttention !== undefined,
   });
   // The open draft's first send names its thread in place; a finalized draft reached by
   // navigation resolves through its redirect instead, and still reveals.
@@ -1333,8 +1338,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ? threads.find((candidate) => threadShellKey(candidate) === key)
         : undefined,
   });
-  const revealWidensScope =
-    widensScope && !(focusMode && customPreferences.focusSidebar && routeAttention);
+  const revealWidensScope = widensScope && !(filterFocus && routeAttention);
   const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
   const projectScopeKey = projectScopeKeys.length === 0 ? null : projectScopeKeys.join("\n");
   const toggleProjectScopeKey = useStableCallback((key: string) =>

@@ -38,10 +38,13 @@ vi.mock(import("../../state/customAgents"), () => ({
   useAgentPlan: ((ref: { threadId: string } | null) =>
     ref?.threadId === "working"
       ? {
-          steps: [
-            { id: "1", text: "Build", status: "completed" },
-            { id: "2", text: "Check", status: "running" },
-          ],
+          previous: false,
+          plan: {
+            steps: [
+              { id: "1", text: "Build", status: "completed" },
+              { id: "2", text: "Check", status: "running" },
+            ],
+          },
         }
       : null) as never,
 }));

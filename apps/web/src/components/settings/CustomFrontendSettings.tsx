@@ -1,4 +1,3 @@
-import { FocusTimer } from "../FocusTimer";
 import { Input as TimerInput } from "../ui/input";
 import { useFocusSession } from "../../customFocus";
 import { useState } from "react";
@@ -325,7 +324,7 @@ export function FocusSettings() {
   const options = [
     ["focusSidebar", gt`Filter sidebar`],
     ["focusRipple", gt`Dim Ripple`],
-    ["focusTools", gt`Hide intermediate work`],
+    ["focusTools", gt`Hide successful tool calls`],
     ["focusReading", gt`Emphasize replies and composer`],
   ] as const;
   return (
@@ -333,11 +332,11 @@ export function FocusSettings() {
       <SettingsSection title={gt`Focus`} hideTitle>
         <SettingsRow
           {...setting("custom-focus")}
-          description={gt`Needs you stays visible. Press ⌘⌥J to jump to the next request.`}
+          description={gt`Right-click Focus in chat to choose Lockdown or a timer. Press ⌘⌥J for urgent requests.`}
           control={
             <div className="flex items-center gap-3">
               <kbd className="font-mono text-xs text-muted-foreground">⌘⌥F</kbd>
-              <FocusTimer />
+
               <Switch
                 disabled={locked}
                 checked={active}
@@ -374,7 +373,7 @@ export function FocusSettings() {
         />
         {(
           [
-            ["focusAutoLock", gt`Lock automatically when starting Focus`],
+            ["focusAutoLock", gt`Start a timer with the Focus shortcut or button`],
             ["focusKeep", gt`Stay focused after the timer ends`],
             ["focusNotify", gt`Notify me when the timer ends`],
             ["focusCountdown", gt`Show countdown in header`],

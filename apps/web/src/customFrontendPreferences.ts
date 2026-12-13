@@ -61,7 +61,7 @@ const DEFAULT_CUSTOM_FRONTEND_PREFERENCES = {
   focusScope: "project",
   focusSidebar: true,
   focusRipple: true,
-  focusTools: true,
+  focusTools: false,
   focusReading: true,
   glossShortcut: GLOSS_SHORTCUTS[0],
   warmGlossReplies: true,
