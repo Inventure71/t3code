@@ -309,8 +309,10 @@ function AgentMapContent() {
   const rows = useAtomValue(mapRows);
   const live = [...rows.values()].filter((row) => row.live);
   const devices = [...new Set(live.map((row) => row.ref.environmentId))];
+  if (filters.device && !devices.includes(filters.device)) devices.push(filters.device);
   const projectIds = [...new Set(live.map((row) => projectKey(row.shell)))];
   const groups = layoutAgents(rows, filters, narrow);
+  const matching = groups.reduce((count, group) => count + group.running + group.waiting, 0);
   const open = (ref: ScopedThreadRef) => {
     closeMap();
     void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
@@ -320,7 +322,7 @@ function AgentMapContent() {
       <div className="flex flex-wrap items-center gap-2 border-b px-5 py-3 pe-12">
         <WaypointsIcon className="size-4 text-muted-foreground" />
         <DialogTitle>{gt`Agent map`}</DialogTitle>
-        <span className="me-auto text-xs text-muted-foreground tabular-nums">{live.length}</span>
+        <span className="me-auto text-xs text-muted-foreground tabular-nums">{matching}</span>
         <Menu>
           <MenuTrigger render={<Button size="sm" variant="ghost" />}>
             <span className="max-w-36 truncate">
@@ -362,7 +364,10 @@ function AgentMapContent() {
             size="segmented"
             value={[filters.device ?? ""]}
             onValueChange={([id]) =>
-              setFilters({ ...filters, device: devices.find((device) => device === id) ?? null })
+              setFilters({
+                ...filters,
+                device: devices.find((device) => device === id) ?? null,
+              })
             }
           >
             <ToggleGroupItem value="">{gt`All devices`}</ToggleGroupItem>
@@ -388,7 +393,7 @@ function AgentMapContent() {
           <div className="flex h-48 flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
             <WaypointsIcon className="size-6 opacity-60" />
             {live.length ? gt`No matching agents` : gt`No active agents`}
-            {filters !== all && (
+            {(filters.project || filters.device || filters.status !== "all") && (
               <Button
                 variant="outline"
                 size="sm"

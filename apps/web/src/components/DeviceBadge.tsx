@@ -107,7 +107,11 @@ export function DeviceBadge({
       ) : (
         <span className="sr-only">{label}</span>
       )}
-      {nickname ? <span className="shrink-0">{nickname}</span> : null}
+      {nickname ? (
+        <span aria-hidden={!expanded} className="shrink-0">
+          {nickname}
+        </span>
+      ) : null}
     </span>
   );
   const content = (

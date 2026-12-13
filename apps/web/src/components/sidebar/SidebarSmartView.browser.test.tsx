@@ -537,9 +537,11 @@ it.each(["default", "legacy Ripple theme"])(
       expect(title.textContent).toContain(thread.title);
       expect(getComputedStyle(title.firstElementChild!).textOverflow).toBe("clip");
       expect(details.textContent).not.toContain(thread.title);
-      expect(details.querySelector("[data-sidebar-pill-device]")?.textContent).toBe(
-        "Render scenarios",
-      );
+      const device = details.querySelector("[data-sidebar-pill-device]")!;
+      expect(device.querySelector(".sr-only")?.textContent).toBe("Render scenarios");
+      const nickname = device.querySelector('span[aria-hidden="true"]')!;
+      expect(nickname.textContent).toBe("REN");
+      expect(nickname.getBoundingClientRect().width).toBeGreaterThan(1);
       const provider = details.querySelector("[data-sidebar-pill-provider]")!;
       expect(provider.querySelector("svg, img")).not.toBeNull();
       expect(provider.textContent).toBe("");

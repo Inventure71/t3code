@@ -7,6 +7,7 @@ import {
   isLiveSubagentShell,
   isOrchestrationV2WorkActive,
   type EnvironmentId,
+  type NodeId,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
   type ScopedThreadRef,
@@ -137,16 +138,31 @@ export function collectAgents(
           !a.childThreadId &&
           isOrchestrationV2WorkActive(a.status),
       );
-      const ids = new Set(native.map((a) => a.id));
+      const parents = new Map<NodeId, NodeId | null>(native.map((a) => [a.id, a.parentNodeId]));
+      // A circular provider link would disconnect the whole chain from the host.
+      const checked = new Map<NodeId, NodeId>();
+      for (const agent of native) {
+        let at = agent.id;
+        while (!checked.has(at)) {
+          checked.set(at, agent.id);
+          const parent = parents.get(at);
+          if (!parent || !parents.has(parent)) break;
+          if (checked.get(parent) === agent.id) {
+            parents.set(at, null);
+            break;
+          }
+          at = parent;
+        }
+      }
       for (const a of native) {
         const nodeKey = nativeKey(a.id);
+        const parentId = parents.get(a.id);
         rows.set(nodeKey, {
           key: nodeKey,
           ref,
           shell,
           native: a,
-          parent:
-            ids.has(a.parentNodeId) && a.parentNodeId !== a.id ? nativeKey(a.parentNodeId) : key,
+          parent: parentId && parents.has(parentId) ? nativeKey(parentId) : key,
           edge: "delegation",
           state: a.status === "running" ? "running" : a.status === "pending" ? "queued" : "waiting",
           live: true,
