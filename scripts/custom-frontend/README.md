@@ -174,6 +174,10 @@ target-side changes for those files. The default stock bundle is
 
 Run `scripts/custom-frontend/refresh --stage-only` to test and build a
 candidate in `.t3` while the installed frontend keeps running.
+Before updating the desktop app, use `scripts/custom-frontend/refresh --stage-base`
+to test the Nightly pinned by the current branch. It leaves the watched folder
+untouched. After the app update, run `scripts/custom-frontend/refresh` to
+build and activate against the installed version.
 
 The regular command tests and builds before replacing `apps/web/dist`. A
 conflict, failed test, or failed build leaves the current frontend in place.

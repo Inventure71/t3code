@@ -3,8 +3,8 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
-base=v0.1.16-nightly.20261212.6106
-base_commit=64fe9a63cd58b36bf61ef950796c1a2f7fcfcbff
+base=v0.1.17-nightly.20261212.6133
+base_commit=12b85feed0ca0ed922b433599cbdb60f08a69703
 patch_head="$(git rev-parse --verify HEAD)"
 stock_app="${T3_STOCK_APP:-/Applications/T3 Code (Nightly).app}"
 export PATH="$root/.t3/tooling/node_modules/.bin:$PATH"
@@ -12,16 +12,24 @@ unset VITE_HTTP_URL VITE_WS_URL
 
 dry_run=false
 stage_only=false
+stage_base=false
 if [ "$#" -eq 1 ] && [ "$1" = "--dry-run" ]; then
   dry_run=true
 elif [ "$#" -eq 1 ] && [ "$1" = "--stage-only" ]; then
   stage_only=true
+elif [ "$#" -eq 1 ] && [ "$1" = "--stage-base" ]; then
+  stage_only=true
+  stage_base=true
 elif [ "$#" -ne 0 ]; then
-  printf 'Usage: %s [--dry-run|--stage-only]\n' "$0" >&2
+  printf 'Usage: %s [--dry-run|--stage-only|--stage-base]\n' "$0" >&2
   exit 2
 fi
 
-version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$stock_app/Contents/Info.plist")"
+if "$stage_base"; then
+  version="${base#v}"
+else
+  version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$stock_app/Contents/Info.plist")"
+fi
 tag="v$version"
 if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]+\.[0-9]+$ ]]; then
   printf 'Expected an installed stock Nightly version, got %s.\n' "$version" >&2
@@ -145,7 +153,11 @@ if ! git diff --quiet "$upstream_commit" "$replayed" -- apps/desktop apps/server
   git diff --name-only "$upstream_commit" "$replayed" -- apps/desktop apps/server packages/contracts >&2
   exit 1
 fi
-printf 'Installed Nightly %s (%s), custom frontend %s\n' "$tag" "$upstream_commit" "$replayed"
+if "$stage_base"; then
+  printf 'Target Nightly %s (%s), custom frontend %s\n' "$tag" "$upstream_commit" "$replayed"
+else
+  printf 'Installed Nightly %s (%s), custom frontend %s\n' "$tag" "$upstream_commit" "$replayed"
+fi
 dist="$root/apps/web/dist"
 receipt="stock=$tag source=$replayed"
 if "$dry_run"; then
