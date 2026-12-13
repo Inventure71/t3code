@@ -1,6 +1,5 @@
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
-import { useSyncExternalStore } from "react";
 import {
   readLocalStorageValue,
   subscribeLocalStorageKey,
@@ -35,14 +34,6 @@ export function readFormatterAppearance(): FormatterAppearance {
 }
 export const subscribeFormatter = (onChange: () => void) =>
   subscribeLocalStorageKey(FORMATTER_KEY, onChange);
-const noSubscription = () => () => {};
-const formatterOff = () => "off" as const;
-
-function useMessageFormatterAppearance(active: boolean): FormatterAppearance {
-  const snapshot = active ? readFormatterAppearance : formatterOff;
-  return useSyncExternalStore(active ? subscribeFormatter : noSubscription, snapshot, formatterOff);
-}
-
 export function useFormatterSettings() {
   return useLocalStorage(FORMATTER_KEY, "colors", FormatterAppearance);
 }
@@ -111,23 +102,13 @@ export function useGlossReading() {
 export function readGlossReading() {
   return readLocalStorageValue(READING_KEY, DEFAULT_GLOSS_READING, GlossReading);
 }
-const subscribeReading = (notify: () => void) => subscribeLocalStorageKey(READING_KEY, notify);
-const readDensity = () => readGlossReading().density;
-const readPrompts = () => readGlossReading().prompts;
-const inherit = () => "inherit" as const;
-const full = () => 100;
-
-export function useMessageReading(active: boolean, prompt: boolean) {
-  const appearance = useMessageFormatterAppearance(active);
-  const mode = useSyncExternalStore(
-    active && prompt ? subscribeReading : noSubscription,
-    active && prompt ? readPrompts : inherit,
-    inherit,
+export function isGlossEnabled() {
+  const { density, prompts } = readGlossReading();
+  return (
+    density > 0 &&
+    (readFormatterAppearance() !== "off" || (prompts !== "inherit" && prompts !== "off"))
   );
-  const density = useSyncExternalStore(
-    active ? subscribeReading : noSubscription,
-    active ? readDensity : full,
-    full,
-  );
-  return { appearance: mode === "inherit" ? appearance : mode, density };
 }
+
+export const subscribeReading = (notify: () => void) =>
+  subscribeLocalStorageKey(READING_KEY, notify);

@@ -1,5 +1,11 @@
 import * as Schema from "effect/Schema";
 import { useSyncExternalStore } from "react";
+import {
+  readFormatterAppearance,
+  readGlossReading,
+  subscribeFormatter,
+  subscribeReading,
+} from "./customAppearancePreferences";
 
 import {
   readLocalStorageValue,
@@ -194,15 +200,72 @@ export function serializedGlossStyle(): string {
 }
 export const subscribeGlossStyle = (onChange: () => void) =>
   subscribeLocalStorageKey(GLOSS_STYLE_KEY, onChange);
-const noSubscription = () => () => {};
-const inactive = () => "";
 
-export function useMessageGlossStyle(active: boolean): string {
-  return useSyncExternalStore(
-    active ? subscribeGlossStyle : noSubscription,
-    active ? serializedGlossStyle : inactive,
+// All mounted messages share one decoded snapshot, including across virtualized rows.
+const subscribers = new Set<() => void>();
+let stop: (() => void) | undefined;
+let snapshot: ReturnType<typeof readMessageSettings> | undefined;
+function readMessageSettings() {
+  const replies = readFormatterAppearance();
+  const { prompts, density } = readGlossReading();
+  return {
+    replies,
+    prompts: prompts === "inherit" ? replies : prompts,
+    density,
+    style: serializedGlossStyle(),
+  };
+}
+function messageSettings() {
+  return (snapshot ??= readMessageSettings());
+}
+function subscribeMessages(listener: () => void) {
+  subscribers.add(listener);
+  if (!stop) {
+    const refresh = () => {
+      snapshot = readMessageSettings();
+      for (const notify of subscribers) notify();
+    };
+    const off = [
+      subscribeFormatter(refresh),
+      subscribeReading(refresh),
+      subscribeGlossStyle(refresh),
+    ];
+    stop = () => {
+      for (const unsubscribe of off) unsubscribe();
+    };
+    // A write can land between the first render and React subscribing.
+    const next = readMessageSettings();
+    if (
+      !snapshot ||
+      snapshot.replies !== next.replies ||
+      snapshot.prompts !== next.prompts ||
+      snapshot.density !== next.density ||
+      snapshot.style !== next.style
+    )
+      snapshot = next;
+  }
+  return () => {
+    subscribers.delete(listener);
+    if (!subscribers.size) {
+      stop?.();
+      stop = undefined;
+      snapshot = undefined;
+    }
+  };
+}
+const noSubscription = () => () => {};
+const inactive = () => null;
+
+export function useMessageGloss(active: boolean, prompt: boolean) {
+  const settings = useSyncExternalStore(
+    active ? subscribeMessages : noSubscription,
+    active ? messageSettings : inactive,
     inactive,
   );
+  const appearance = (prompt ? settings?.prompts : settings?.replies) ?? "off";
+  const density = settings?.density ?? 0;
+  const styleKey = appearance !== "off" && density > 0 ? (settings?.style ?? "") : "";
+  return { appearance, density, styleKey };
 }
 
 export function useGlossStyle() {

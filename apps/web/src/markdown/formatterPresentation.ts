@@ -4,15 +4,15 @@ import { m } from "../i18n/messages";
 import { useEffect, useState } from "react";
 
 import {
+  isGlossEnabled,
   readFormatterAppearance,
-  useMessageReading,
   readGlossReading,
 } from "../customAppearancePreferences";
 import { isCustomMacFrontend } from "../customMacFrontend";
 import {
   resolveGlossStyle,
   serializedGlossStyle,
-  useMessageGlossStyle,
+  useMessageGloss,
   type GlossRequestStyle,
   type GlossStyle,
 } from "../glossPreferences";
@@ -30,10 +30,7 @@ import { glossMarkdownRanges, isGlossProseElement } from "./glossMarkdownRanges"
 const MAX_TEXT_BYTES = 64 * 1024;
 const schedule = createGlossQueue({
   format: (text, style) => requestGlossSpans(text, JSON.parse(style) as GlossRequestStyle),
-  currentStyle: () =>
-    readFormatterAppearance() === "off" && ["off", "inherit"].includes(readGlossReading().prompts)
-      ? null
-      : serializedGlossStyle(),
+  currentStyle: () => (isGlossEnabled() ? serializedGlossStyle() : null),
   status: getGlossStatus,
   revision: glossModelRevision,
 });
@@ -185,8 +182,7 @@ export function useFormatterPresentation(
   allowText?: (text: string) => boolean,
   prompt = false,
 ): Root {
-  const { appearance, density } = useMessageReading(enabled && isCustomMacFrontend, prompt);
-  const styleKey = useMessageGlossStyle(appearance !== "off" && density > 0);
+  const { appearance, density, styleKey } = useMessageGloss(enabled && isCustomMacFrontend, prompt);
   const revision = useGlossModelRevision(Boolean(styleKey));
   const [presented, setPresented] = useState<{
     revision: number;

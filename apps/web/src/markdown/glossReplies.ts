@@ -4,7 +4,13 @@ import type { OrchestrationV2ProjectedTurnItem, ScopedThreadRef } from "@t3tools
 import type { AnyRouter } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
 import type { AtomRegistry } from "effect/reactivity";
-import { readFormatterAppearance, subscribeFormatter } from "../customAppearancePreferences";
+import {
+  isGlossEnabled,
+  readFormatterAppearance,
+  readGlossReading,
+  subscribeReading,
+  subscribeFormatter,
+} from "../customAppearancePreferences";
 import {
   readCustomFrontendPreferences,
   subscribeCustomFrontendPreferences,
@@ -97,9 +103,11 @@ export function startGlossReplyObservation(router: AnyRouter, registry: AtomRegi
   let active: string | null = null;
   let { warmGlossReplies } = readCustomFrontendPreferences();
 
+  const shouldWarm = () =>
+    warmGlossReplies && readFormatterAppearance() !== "off" && readGlossReading().density > 0;
   function reconcileBackfill() {
     const wanted = new Map<string, string>();
-    if (warmGlossReplies && readFormatterAppearance() !== "off") {
+    if (shouldWarm()) {
       const style = serializedGlossStyle();
       const replies = [...recent].flatMap(([thread, items]) =>
         items.map((item) => ({ ...item, thread })),
@@ -164,7 +172,7 @@ export function startGlossReplyObservation(router: AnyRouter, registry: AtomRegi
   }
 
   function synchronize() {
-    if (!warmGlossReplies || readFormatterAppearance() === "off") {
+    if (!shouldWarm()) {
       for (const stop of watched.values()) stop();
       watched.clear();
       reconcileBackfill();
@@ -199,9 +207,10 @@ export function startGlossReplyObservation(router: AnyRouter, registry: AtomRegi
   registry.subscribe(runningThreadKeepAliveAtom, synchronize, { immediate: true });
   router.subscribe("onResolved", synchronize);
   subscribeFormatter(synchronize);
+  subscribeReading(synchronize);
   subscribeGlossModel(reconcileBackfill);
   window.addEventListener("focus", () => {
-    if (readFormatterAppearance() !== "off") void getGlossStatus();
+    if (isGlossEnabled()) void getGlossStatus();
   });
   subscribeGlossStyle(reconcileBackfill);
   subscribeCustomFrontendPreferences(() => {

@@ -63,7 +63,11 @@ let capability: Promise<string | null> | undefined;
 
 async function loadCapability(): Promise<string | null> {
   try {
-    const response = await fetch("/gloss-config.json", { credentials: "omit", cache: "no-store" });
+    const response = await fetch("/gloss-config.json", {
+      credentials: "omit",
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
     if (!response.ok) return null;
     const { token } = (await response.json()) as { token?: unknown };
     return typeof token === "string" && /^[A-Za-z0-9._~+/-]{24,512}={0,2}$/.test(token)
@@ -75,9 +79,13 @@ async function loadCapability(): Promise<string | null> {
 }
 
 async function glossRequest(path: "/v1/status" | "/v1/format", body?: unknown) {
-  const token = await (capability ??= loadCapability());
-  if (token === null) return null;
-  return fetch(GLOSS_ORIGIN + path, {
+  const pending = (capability ??= loadCapability());
+  const token = await pending;
+  if (token === null) {
+    if (capability === pending) capability = undefined;
+    return null;
+  }
+  const response = await fetch(GLOSS_ORIGIN + path, {
     method: body === undefined ? "GET" : "POST",
     credentials: "omit",
     cache: "no-store",
@@ -90,6 +98,9 @@ async function glossRequest(path: "/v1/status" | "/v1/format", body?: unknown) {
     body: body === undefined ? null : JSON.stringify(body),
     signal: AbortSignal.timeout(10_000),
   });
+  if ((response.status === 401 || response.status === 403) && capability === pending)
+    capability = undefined;
+  return response;
 }
 
 type GlossStatus = "ready" | "loading" | "unavailable";
