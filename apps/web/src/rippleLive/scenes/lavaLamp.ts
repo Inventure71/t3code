@@ -116,6 +116,11 @@ export function createLavaLamp(grid: RippleGrid): Simulation {
           const mass = field[i]!;
           const slope = (col ? mass - left : 0) + (row + 1 < rows ? field[i + columns]! - mass : 0);
           left = mass;
+          if (surfaces.solid[i]) continue;
+          if (!mass) {
+            field[i] = 0.035;
+            continue;
+          }
           const v = surfaces.any
             ? mass * (0.38 + 0.62 * smooth(0, 16, surfaces.distance[i]!))
             : mass;

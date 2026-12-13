@@ -98,7 +98,7 @@ export function createEventHorizon(grid: RippleGrid): Simulation {
         life[i] = life[i]! - dt;
       }
     },
-    paint(field, { time }) {
+    paint(field, { time, surfaces }) {
       const cos = Math.cos(angle) / size;
       const sin = Math.sin(angle) / size;
       for (const p of sky) {
@@ -111,6 +111,7 @@ export function createEventHorizon(grid: RippleGrid): Simulation {
       for (let r = 0, i = 0; r < rows; r++) {
         const dy = (r + 0.5) * cellHeight - cy;
         for (let c = 0; c < columns; c++, i++) {
+          if (surfaces.solid[i]) continue;
           const dx = (c + 0.5) * cellWidth - cx;
           const x = dx * cos + dy * sin;
           const y = dy * cos - dx * sin;
