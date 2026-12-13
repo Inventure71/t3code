@@ -1,4 +1,9 @@
-import { SavePassage } from "./ReadingTools";
+import {
+  type BookmarkTarget,
+  capturePromptBookmark,
+  ReadingMarks,
+  SavePassage,
+} from "./ReadingTools";
 import { useAtomValue } from "@effect/atom-react";
 import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
@@ -49,13 +54,14 @@ export function AssistantSelectionToolbar({
   };
 }) {
   const [selection, setSelection] = useState<{
-    citation: AssistantCitation;
+    target: BookmarkTarget;
     placement: Pick<
       Parameters<typeof resolveSelectionToolbarPosition>[0],
       "bounds" | "selection" | "anchorLeft"
     >;
     sourceAnchor: AssistantCitationSourceAnchor;
   } | null>(null);
+  const canBookmark = use(ReadingMarks) !== null;
   const toolbarRef = useRef<HTMLDivElement>(null);
   const citeButtonRef = useRef<HTMLButtonElement>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
@@ -127,9 +133,10 @@ export function AssistantSelectionToolbar({
     const clear = () => setSelection(null);
     const update = () => {
       const nativeSelection = view.getSelection();
-      const captured = captureAssistantTextSelection(viewport, nativeSelection);
-      const messageId = captured?.source.dataset.assistantCitationSource;
-      if (!captured || !messageId) {
+      const captured =
+        captureAssistantTextSelection(viewport, nativeSelection) ??
+        (canBookmark ? capturePromptBookmark(viewport, nativeSelection) : null);
+      if (!captured) {
         clear();
         return;
       }
@@ -185,14 +192,23 @@ export function AssistantSelectionToolbar({
         clear();
         return;
       }
-      setSelection({
-        sourceAnchor: { source: captured.source, range: captured.range, viewport },
-        citation: {
+      let target: BookmarkTarget;
+      if ("target" in captured) {
+        target = captured.target;
+      } else {
+        const messageId = captured.source.dataset.assistantCitationSource;
+        if (!messageId) return clear();
+        const citation: AssistantCitation = {
           version: 1,
           ...threadRef,
           messageId: MessageId.make(messageId),
           ...captured.selector,
-        },
+        };
+        target = { messageId: citation.messageId, text: citation.text, citation };
+      }
+      setSelection({
+        sourceAnchor: { source: captured.source, range: captured.range, viewport },
+        target,
         placement: {
           bounds: viewportRect,
           selection: rect,
@@ -219,34 +235,34 @@ export function AssistantSelectionToolbar({
       actions.dispose();
       actionsRef.current = null;
     };
-  }, [hiddenThread, threadRef, view, viewport]);
+  }, [canBookmark, hiddenThread, threadRef, view, viewport]);
 
   if (!selection) return null;
-  const tooLong = selection.citation.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH;
+  const { citation, messageId } = selection.target;
+  const tooLong = selection.target.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH;
   const dismiss = () => {
     actionsRef.current?.cancel();
     setSelection(null);
   };
   const cite = () => {
-    if (tooLong || !onCite?.(selection.citation, selection.sourceAnchor)) return false;
+    if (!citation || tooLong || !onCite?.(citation, selection.sourceAnchor)) return false;
     view.getSelection()?.removeAllRanges();
     dismiss();
     return true;
   };
   const askInSideChat = () => {
-    if (tooLong || !onAskInSideChat?.(selection.citation)) return;
+    if (!citation || tooLong || !onAskInSideChat?.(citation)) return;
     view.getSelection()?.removeAllRanges();
     dismiss();
   };
-  const { messageId } = selection.citation;
-  const readable = readFromHere?.canRead(messageId) === true;
+  const readable = citation && readFromHere?.canRead(messageId) === true;
   const read = () => {
     const { range } = selection.sourceAnchor;
     readFromHere?.read(messageId, range.startContainer, range.startOffset);
     view.getSelection()?.removeAllRanges();
     dismiss();
   };
-  if (!onCite && !onAskInSideChat && !readable) return null;
+  if (!canBookmark && !onCite && !onAskInSideChat && !readable) return null;
   return createPortal(
     <div
       ref={toolbarRef}
@@ -262,7 +278,7 @@ export function AssistantSelectionToolbar({
         }
       }}
     >
-      {onCite ? (
+      {citation && onCite ? (
         <Button
           ref={citeButtonRef}
           type="button"
@@ -279,16 +295,16 @@ export function AssistantSelectionToolbar({
             : gt({ context: "verb, button that quotes the selected text" })`Cite`}
         </Button>
       ) : null}
-      {!tooLong && (
+      {canBookmark && (
         <SavePassage
-          citation={selection.citation}
+          target={selection.target}
           dismiss={() => {
             view.getSelection()?.removeAllRanges();
             dismiss();
           }}
         />
       )}
-      {onAskInSideChat ? (
+      {citation && onAskInSideChat ? (
         <Button type="button" size="sm" variant="ghost" disabled={tooLong} onClick={askInSideChat}>
           <MessagesSquareIcon aria-hidden="true" />
           {gt`Ask in side chat`}

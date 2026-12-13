@@ -119,9 +119,9 @@ provider confirmed a retry or the same command or tool succeeded with
 matching inputs. A gray ring means at least one failed step has no confirmed
 recovery in the loaded history.
 
-Hover over a message and click the bookmark in its upper-right corner.
-Saved messages keep a small filled bookmark when you move away.
-To save a passage, select it in a reply and choose **Bookmark**.
+Select text in a reply and choose **Bookmark** to save that passage.
+For your own prompts or selections over 8,000 characters, choose
+**Bookmark message** to save the whole message.
 The bookmark count in the title bar opens the list for that thread.
 Bookmarks are local to this frontend on this device.
 

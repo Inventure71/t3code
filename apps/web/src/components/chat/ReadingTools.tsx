@@ -1,6 +1,10 @@
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useNavigate } from "@tanstack/react-router";
-import { AssistantCitation } from "@t3tools/contracts";
+import {
+  ASSISTANT_CITATION_MAX_TEXT_LENGTH,
+  AssistantCitation,
+  MessageId,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { BookmarkIcon, CornerLeftUpIcon, XIcon } from "lucide-react";
@@ -11,14 +15,9 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { openAssistantCitation } from "../../lib/assistantCitationNavigation";
 import { readThreadShell } from "../../state/entities";
 import type { TurnSignal, TurnSignals } from "./timelineSignals";
-import type { ChatMessage } from "../../types";
 import { Button } from "../ui/button";
 import { Popover, PopoverTrigger, PopoverPopup } from "../ui/popover";
-import {
-  markdownPlainText,
-  userMessagePreview,
-  type TimelineMinimapItem,
-} from "./timelineMinimapItems";
+import { userMessagePreview, type TimelineMinimapItem } from "./timelineMinimapItems";
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 
 const Saved = Schema.Array(
@@ -44,56 +43,39 @@ export function useReadingMarks(thread: string) {
 }
 export const ReadingMarks = createContext<ReturnType<typeof useReadingMarks> | null>(null);
 
-export function SaveMessage({ message }: { message: ChatMessage }) {
-  const store = use(ReadingMarks);
-  const gt = useGT();
-  if (!store || message.streaming || message.role === "system") return null;
-  const active = store.has({ id: message.id, excerpt: "" });
-  const prompt = message.role === "user";
-  return (
-    <span
-      data-message-bookmark=""
-      className={`pointer-events-none absolute inset-y-0 right-0 z-10 pr-1 pb-1 ${prompt ? "pt-0.5" : "pt-1"}`}
-    >
-      <span className="sticky top-6 block">
-        <span className="peer flex opacity-0 group-hover/reading:pointer-events-auto group-hover/reading:opacity-100 has-[:focus-visible]:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100">
-          <Button
-            variant="glass"
-            size={prompt ? "icon-tiny" : "icon-xs-pill"}
-            aria-label={active ? gt`Remove bookmark` : gt`Bookmark message`}
-            aria-pressed={active}
-            onClick={() =>
-              store.toggle({
-                id: message.id,
-                excerpt: markdownPlainText(message.text.slice(0, 320)).slice(0, 140) || gt`Message`,
-              })
-            }
-          >
-            <BookmarkIcon fill={active ? "currentColor" : "none"} />
-          </Button>
-        </span>
-        {active && (
-          <BookmarkIcon
-            aria-hidden="true"
-            className="absolute top-0.5 right-1 size-2.5 fill-current text-primary group-hover/reading:hidden peer-has-[:focus-visible]:hidden pointer-coarse:hidden"
-          />
-        )}
-      </span>
-    </span>
-  );
+export type BookmarkTarget = Pick<AssistantCitation, "messageId" | "text"> & {
+  citation?: AssistantCitation;
+};
+
+export function capturePromptBookmark(viewport: HTMLElement, selection: Selection | null) {
+  if (!isCustomMacFrontend || !selection || selection.isCollapsed || selection.rangeCount !== 1)
+    return null;
+  const range = selection.getRangeAt(0);
+  const node = range.commonAncestorContainer;
+  const element = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+  const source = element?.closest<HTMLElement>("[data-user-message-body]");
+  const messageId = source?.closest<HTMLElement>('[data-message-role="user"]')?.dataset.messageId;
+  if (!source || !messageId || !viewport.contains(source)) return null;
+  const text = selection.toString().trim();
+  if (!text) return null;
+  return {
+    source,
+    range: range.cloneRange(),
+    target: { messageId: MessageId.make(messageId), text },
+  };
 }
 
-export function SavePassage({
-  citation,
-  dismiss,
-}: {
-  citation: AssistantCitation;
-  dismiss: () => void;
-}) {
+export function SavePassage({ target, dismiss }: { target: BookmarkTarget; dismiss: () => void }) {
   const gt = useGT();
   const store = use(ReadingMarks);
   if (!store) return null;
-  const mark = { id: citation.messageId, excerpt: citation.text.slice(0, 140), quote: citation };
+  const mark: Mark = {
+    id: target.messageId,
+    excerpt: target.text.slice(0, 140),
+    ...(target.citation && target.text.length <= ASSISTANT_CITATION_MAX_TEXT_LENGTH
+      ? { quote: target.citation }
+      : {}),
+  };
   const active = store.has(mark);
   return (
     <Button
@@ -105,7 +87,7 @@ export function SavePassage({
       }}
     >
       <BookmarkIcon fill={active ? "currentColor" : "none"} />
-      {active ? gt`Remove bookmark` : gt`Bookmark`}
+      {active ? gt`Remove bookmark` : mark.quote ? gt`Bookmark` : gt`Bookmark message`}
     </Button>
   );
 }

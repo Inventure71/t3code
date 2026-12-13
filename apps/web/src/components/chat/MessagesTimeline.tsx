@@ -30,7 +30,7 @@ import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
 import { useRememberGlossExample } from "../../markdown/glossConversation";
 import { isCustomMacFrontend } from "../../customMacFrontend";
-import { ReadingMarks, SaveMessage, ReadingBar, useReadingMarks } from "./ReadingTools";
+import { ReadingMarks, ReadingBar, useReadingMarks } from "./ReadingTools";
 import { isPromptClipped, pinnedPromptId, readingPrompts, useEarlierPrompt } from "./pinnedPrompt";
 import { turnSignals, type SignalRun } from "./timelineSignals";
 import { useFocusMode } from "../../customFocus";
@@ -1968,7 +1968,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
               // Scopes the find ::highlight rules in index.css to a timeline that is searching.
               data-thread-find-highlights={findActive ? "" : undefined}
             >
-              {(onCiteAssistantText || onAskAssistantTextInSideChat || readFromHere) &&
+              {(isCustomMacFrontend ||
+                onCiteAssistantText ||
+                onAskAssistantTextInSideChat ||
+                readFromHere) &&
               citationThreadRef ? (
                 <AssistantSelectionToolbar
                   viewport={timelineViewportElement}
@@ -2229,7 +2232,6 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
   return (
     <div
       className={cn(
-        isCustomMacFrontend && row.kind === "message" && "group/reading relative",
         isWorkLogRow || isWorkLogEvent
           ? undefined
           : row.kind === "turn-fold" || row.kind === "working"
@@ -2291,7 +2293,6 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       {row.kind === "message" && row.message.role === "assistant" ? (
         <AssistantTimelineRow row={row} />
       ) : null}
-      {isCustomMacFrontend && row.kind === "message" && <SaveMessage message={row.message} />}
       {row.kind === "assistant-meta" ? <AssistantMetaTimelineRow row={row} /> : null}
       {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
       {row.kind === "html-render" ? <HtmlRenderTimelineRow row={row} /> : null}
