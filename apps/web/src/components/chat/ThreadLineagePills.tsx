@@ -9,6 +9,7 @@ import {
   type ProjectId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
+import { textDirection } from "~/textDirection";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ActivityIcon,
@@ -116,7 +117,10 @@ export function LineagePillContent({
 }) {
   if (contextOnly) {
     return (
-      <span className={cn("block truncate text-xs text-muted-foreground", reserveAction && "pe-6")}>
+      <span
+        dir={textDirection(title)}
+        className={cn("block truncate text-xs text-muted-foreground", reserveAction && "pe-6")}
+      >
         {title}
       </span>
     );
@@ -124,7 +128,9 @@ export function LineagePillContent({
   return (
     <span data-lineage-pill="" className="grid min-w-0 gap-0.5">
       <span className="flex h-6 min-w-0 items-center gap-1.5">
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
+        <span className="min-w-0 flex-1 truncate text-sm font-medium" dir={textDirection(title)}>
+          {title}
+        </span>
         {reserveAction ? (
           <span className="inline-flex size-4 shrink-0 group-hover/agent:opacity-0 group-has-[:focus-visible]/agent:opacity-0 pointer-coarse:opacity-0 [@media(hover:none)]:opacity-0">
             {provider}
@@ -255,7 +261,9 @@ export function LineageRelatedContent({
     <span className="flex min-w-0 items-center gap-1.5">
       <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="max-w-2/5 shrink-0 truncate text-2xs text-muted-foreground">{label}</span>
-      <span className="min-w-0 truncate text-xs font-medium">{title}</span>
+      <span className="min-w-0 truncate text-xs font-medium" dir={textDirection(title)}>
+        {title}
+      </span>
     </span>
   );
 }

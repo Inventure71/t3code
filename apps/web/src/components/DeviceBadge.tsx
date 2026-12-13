@@ -10,6 +10,7 @@ import {
   useDeviceIdentity,
   type DeviceColor,
 } from "../deviceIdentity";
+import { textDirection } from "~/textDirection";
 import { cn } from "../lib/utils";
 import { environmentSummaries } from "../state/presentation";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
@@ -103,7 +104,9 @@ export function DeviceBadge({
   const labelContent = (
     <span className="inline-flex min-w-0 items-center gap-1">
       {expanded || !nickname ? (
-        <span className="truncate">{label}</span>
+        <span className="truncate" dir={textDirection(label)}>
+          {label}
+        </span>
       ) : (
         <span className="sr-only">{label}</span>
       )}
