@@ -201,7 +201,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 test ! -L "$dist"
 
-if ! "$stage_only" && [ -f "$dist/index.html" ] && [ -f "$dist/.custom-frontend-receipt" ] &&
+if [ "${T3_FORECAST_HISTORY:-0}" != 1 ] && ! "$stage_only" && [ -f "$dist/index.html" ] && [ -f "$dist/.custom-frontend-receipt" ] &&
   [ "$(head -n 1 "$dist/.custom-frontend-receipt")" = "$receipt" ] &&
   node "$root/scripts/custom-frontend/gloss-config.mjs" check "$dist"; then
   printf 'Frontend is already built at %s\n' "$dist"
@@ -238,6 +238,35 @@ vp="$root/node_modules/.bin/vp"
   APP_VERSION="$version" "$vp" build --outDir "$stage"
 )
 test -s "$stage/index.html"
+# Only the private desktop build may carry a local attribution snapshot.
+if [ "${T3_FORECAST_HISTORY:-0}" = 1 ] && ! "$stage_only"; then
+  (
+    umask 077
+    home="$HOME/.t3/userdata"
+    test -s "$home/environment-id"
+    /usr/bin/sqlite3 -readonly -json "$home/statev2.sqlite" > "$stage/forecast-history.json" <<'SQL'
+WITH turns AS (
+ SELECT t.provider_turn_id AS id,t.thread_id AS thread,t.completed_at AS completed,p.driver,
+        t.payload_json->>'$.model' AS model,t.payload_json->'$.turnTokenUsage' AS usage
+ FROM orchestration_v2_projection_provider_turns t
+ JOIN orchestration_v2_projection_provider_threads p USING(provider_thread_id)
+ JOIN orchestration_v2_projection_threads s ON s.thread_id=t.thread_id
+ WHERE t.completed_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days') AND s.deleted_at IS NULL
+)
+SELECT id,thread,completed,driver,model,usage->>'$.inputTokens' AS input,
+       usage->>'$.outputTokens' AS output,coalesce(usage->>'$.cachedInputTokens',0) AS cached,
+       coalesce(usage->>'$.cacheCreationTokens',0) AS written
+FROM turns WHERE model IS NOT NULL AND usage->>'$.usageStatus'='complete'
+ AND coalesce(usage->>'$.localCommand',0)=0 AND coalesce(json_array_length(usage,'$.models'),0)<=1;
+SQL
+    if [ -s "$stage/forecast-history.json" ]; then
+      env_id="$(tr -d '\r\n' < "$home/environment-id")"
+      [[ "$env_id" =~ ^[a-zA-Z0-9_-]+$ ]]
+      sed -i '' "s|</head>|<meta name=\"forecast-local\" content=\"$env_id\"></head>|" "$stage/index.html"
+    fi
+  )
+fi
+
 (
   node ./scripts/custom-frontend/gloss-config.mjs stage "$stage"
 )

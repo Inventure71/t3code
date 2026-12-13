@@ -116,6 +116,11 @@ between **Tree** and **Status**, or choose **Legacy** for the original rows.
 Open **Usage → Forecast** to see how long each subscription window may
 last. Estimates need three recent readings spanning at least five minutes.
 Refresh to request a new reading. The date range controls the cost breakdown.
+Choose **Providers** to combine comparable accounts using T3's Limits
+weights. Select an account row to inspect its own pace and reset, or use
+**Accounts** for separate cards. Hover over the spending chart for a
+provider breakdown by day or hour.
+
 Choose **Thread** and **Direct only** to switch between a thread's own cost
 and its total with delegated work.
 
@@ -124,6 +129,14 @@ turn counts locally for up to 91 days, without message text. Thread, agent
 and project costs estimate shares of T3's cost totals from matching turns.
 **Unattributed** includes work the frontend hasn't seen or couldn't match.
 Subscription limits use the provider's reported percentages.
+
+For a private Mac build, run
+`T3_FORECAST_HISTORY=1 scripts/custom-frontend/refresh` to include up to
+90 days of local completed turns. This reads the local database read-only.
+The ignored desktop bundle contains identifiers, model names, timestamps
+and token counts in `forecast-history.json`. Keep that bundle private.
+Run the command again to refresh the snapshot. A new build without the
+flag uses only observations stored by the frontend.
 
 ## Sidebar, attention, and stashes
 

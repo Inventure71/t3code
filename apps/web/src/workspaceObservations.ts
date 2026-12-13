@@ -1,3 +1,7 @@
+import { localEnvironmentIdAtom } from "./state/primaryEnvironment";
+import { useAtomValue } from "@effect/atom-react";
+import * as Schema from "effect/Schema";
+import { ThreadId, ProviderDriverKind } from "@t3tools/contracts";
 import { getProjectionArrayReplacementIndex } from "@t3tools/client-runtime/state/orchestration-v2-projection";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -218,4 +222,73 @@ export function startWorkspaceObservations(router: AnyRouter, registry: AtomRegi
   }
   registry.subscribe(runningThreadKeepAliveAtom, sync, { immediate: true });
   router.subscribe("onResolved", sync);
+}
+
+const seedSchema = Schema.Array(
+  Schema.Struct({
+    id: Schema.String,
+    thread: ThreadId,
+    completed: Schema.String,
+    driver: ProviderDriverKind,
+    model: Schema.String,
+    input: Schema.Number,
+    cached: Schema.Number,
+    written: Schema.Number,
+    output: Schema.Number,
+  }),
+);
+let seed: Promise<typeof seedSchema.Type> | undefined;
+function loadHistory() {
+  return (seed ??= fetch("/forecast-history.json")
+    .then((r) => r.json())
+    .then(Schema.decodeUnknownSync(seedSchema)));
+}
+export function useTurnHistory(enabled: boolean) {
+  const { rows, error } = useSamples("turn", enabled);
+  const env = useAtomValue(localEnvironmentIdAtom);
+  const [backfill, setBackfill] = useState<Charge[]>([]);
+  const [unavailable, setUnavailable] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- private builds can seed the local environment without fetching conversations
+  useEffect(() => {
+    if (
+      !enabled ||
+      !env ||
+      document.querySelector<HTMLMetaElement>('meta[name="forecast-local"]')?.content !== env
+    )
+      return;
+    let active = true;
+    void loadHistory()
+      .then((data) => {
+        if (!active) return;
+        const charges: Charge[] = [];
+        for (const t of data) {
+          const provider = providers.get(t.driver);
+          const time = Date.parse(t.completed);
+          if (!provider || !Number.isFinite(time) || time < Date.now() - 91 * dayMs) continue;
+          const thread = threadKey(scopeThreadRef(env, t.thread));
+          charges.push({
+            kind: "turn",
+            id: JSON.stringify(["turn", thread, t.id]),
+            thread,
+            time,
+            provider,
+            model: t.model,
+            input: Math.max(0, t.input - t.cached - t.written),
+            read: t.cached,
+            write: t.written,
+            output: t.output,
+          });
+        }
+        setBackfill(charges);
+      })
+      .catch(() => {
+        if (active) setUnavailable(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [enabled, env]);
+  const merged = new Map(backfill.map((t) => [t.id, t]));
+  for (const row of rows) merged.set(row.id, row);
+  return { rows: [...merged.values()], error: error || unavailable };
 }
