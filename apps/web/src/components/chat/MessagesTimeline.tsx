@@ -527,6 +527,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     listState.rememberedPosition?.atEnd === false || findOpen ? null : listIdentityKey,
   );
   const restoringThreadPosition = positionedThreadKey !== listIdentityKey;
+  const [readyThread, setReadyThread] = useState<string | null>(null);
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [settlingListIdentity, setSettlingListIdentity] = useState<string | null>(listIdentityKey);
   const [playingAudioRows, setPlayingAudioRows] = useState<ReadonlyMap<HTMLAudioElement, string>>(
@@ -549,6 +550,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       findOpenAtOpening: findOpen,
     });
     setPositionedThreadKey(null);
+    setReadyThread(null);
     setSettlingListIdentity(listIdentityKey);
     // A viewer pinned in another thread must not keep live follow off here,
     // nor when that thread comes back.
@@ -929,6 +931,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const showsEmptyState = empty && !(loading && listOpening.mounted);
   const nextOpening = nextListOpening(listOpening, !showsEmptyState, listIdentityKey);
   if (nextOpening !== listOpening) setListOpening(nextOpening);
+  const opensAtEnd = !findActive && citationRequest === null && rememberedPosition?.atEnd !== false;
+  const initialScrollIndex =
+    isCustomMacFrontend && restoreRowIndex >= 0 && rememberedPosition && !citationRequest
+      ? { index: restoreRowIndex, viewPosition: 0, viewOffset: -rememberedPosition.offsetWithinRow }
+      : undefined;
   const listOpenedOn = nextOpening.mounted ? nextOpening.identity : null;
   const viewportRef = useRef<TimelineViewport | null>(null);
   const navigateTimeline = () => viewportRef.current?.navigate({ releasesFollow: true });
@@ -963,6 +970,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
     restoreReady,
     viewportRef,
   ]);
+
+  // LegendList announces ready before React commits the measured heights. Align once
+  // in that commit, before paint. Later follow changes belong to the reader.
+  const alignOpeningEnd = useStableCallback(() => {
+    if (!opensAtEnd || !liveFollowEnabled || anchorMessageId !== null || attentionTarget) return;
+    const node = listRef.current?.getScrollableNode();
+    if (node) node.scrollTop = node.scrollHeight;
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- aligns the measured scroll node before the first paint of the new thread
+  useLayoutEffect(() => {
+    if (readyThread === listIdentityKey) alignOpeningEnd();
+  }, [readyThread, listIdentityKey, alignOpeningEnd]);
 
   const [timelineViewportElement, setTimelineViewportElement] = useState<HTMLDivElement | null>(
     null,
@@ -1992,9 +2011,14 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 getItemType={getItemType}
                 renderItem={renderItem}
                 estimatedItemSize={90}
-                initialScrollAtEnd={
-                  !findActive && citationRequest === null && rememberedPosition?.atEnd !== false
-                }
+                initialScrollAtEnd={opensAtEnd}
+                {...(isCustomMacFrontend
+                  ? {
+                      dataKey: listIdentityKey,
+                      onReady: () => setReadyThread(listIdentityKey),
+                      ...(initialScrollIndex ? { initialScrollIndex } : {}),
+                    }
+                  : {})}
                 // Legend needs a data refresh to mount new pins without a scroll event.
                 dataVersion={`${readyCitationRequest?.key ?? listIdentityKey}:${alwaysRenderKeys.join(",")}`}
                 {...(alwaysRender ? { alwaysRender } : {})}

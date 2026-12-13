@@ -4,13 +4,19 @@ import { Atom } from "effect/reactivity";
 import { useEffect, type ReactNode } from "react";
 import { environmentCatalog } from "../connection/catalog";
 import { isCustomMacFrontend } from "../customMacFrontend";
-import { rememberDeviceIdentities, useDeviceIdentity, type DeviceColor } from "../deviceIdentity";
+import {
+  deviceIconColor,
+  rememberDeviceIdentities,
+  useDeviceIdentity,
+  type DeviceColor,
+} from "../deviceIdentity";
 import { cn } from "../lib/utils";
 import { environmentSummaries } from "../state/presentation";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 export const DEVICE_COLOR_CLASSES: Record<DeviceColor, string> = {
+  neutral: "text-icon-muted",
   red: "text-red-700 dark:text-red-400",
   teal: "text-teal-700 dark:text-teal-400",
   violet: "text-violet-700 dark:text-violet-400",
@@ -65,11 +71,7 @@ export function useDeviceBadgePresentation(
       : undefined,
   );
   const color = useDeviceIdentity((state) =>
-    id !== null && Object.hasOwn(state.assignments, id)
-      ? Object.hasOwn(state.colors, id)
-        ? state.colors[id]
-        : state.assignments[id]?.color
-      : undefined,
+    id !== null ? deviceIconColor(state.colors, id) : "neutral",
   );
   return { label: label?.trim() || fallbackLabel, machine, nickname, color };
 }
@@ -113,11 +115,7 @@ export function DeviceBadge({
       <EnvironmentMachineIcon
         aria-hidden
         kind={machine ?? fallbackMachine ?? "server"}
-        className={cn(
-          "size-3.5 shrink-0",
-          color ? DEVICE_COLOR_CLASSES[color] : "text-icon-muted",
-          iconClassName,
-        )}
+        className={cn("size-3.5 shrink-0", DEVICE_COLOR_CLASSES[color], iconClassName)}
       />
       {renderLabel ? renderLabel(labelContent) : labelContent}
     </>

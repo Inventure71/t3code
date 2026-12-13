@@ -6,6 +6,7 @@ import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { isCustomMacFrontend } from "../../customMacFrontend";
 import {
+  LINEAGE_STOP_CLASS,
   LineagePillBranches,
   LineagePillContent,
   LineagePillProvider,
@@ -1199,7 +1200,7 @@ export function ThreadRelationshipsPanel(props: {
               status={pillStatus}
               request={request}
               contextOnly={contextOnly}
-              reserveAction={Boolean(canStop) && !workflowGroup}
+              reserveAction={workflowGroup ? canStopWorkflow : Boolean(canStop)}
               timing={pillTiming}
               provider={
                 <LineagePillProvider
@@ -1254,7 +1255,9 @@ export function ThreadRelationshipsPanel(props: {
       <Wrapper
         key={threadId}
         className={
-          pill ? "group relative min-w-0" : "group relative flex h-8 items-center rounded-lg"
+          pill
+            ? "group/agent relative min-w-0"
+            : "group group/agent relative flex h-8 items-center rounded-lg"
         }
       >
         {isMergeTarget ? (
@@ -1303,8 +1306,11 @@ export function ThreadRelationshipsPanel(props: {
         {canStop && agent ? (
           <div
             className={cn(
-              "pointer-events-none absolute right-1 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100",
-              pill ? "top-1" : "top-1/2 -translate-y-1/2",
+              LINEAGE_STOP_CLASS,
+              "right-1",
+              pill
+                ? "top-1 group-has-[[data-agent-provider]]/agent:right-8"
+                : "top-1/2 -translate-y-1/2",
             )}
           >
             <SharedTooltipTrigger

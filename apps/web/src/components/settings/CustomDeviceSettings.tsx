@@ -1,6 +1,7 @@
 import { msg, T, useGT, useMessages } from "gt-react";
 import {
   DEVICE_COLORS,
+  deviceIconColor,
   setDeviceColor,
   setUseDeviceNicknames,
   useDeviceIdentity,
@@ -16,6 +17,7 @@ import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
 const COLOR_NAMES = {
+  neutral: msg("Neutral"),
   red: msg("Red"),
   teal: msg("Teal"),
   violet: msg("Violet"),
@@ -33,7 +35,7 @@ export function CustomDeviceSettings() {
   const messages = useMessages();
   const searchableSetting = useSearchableSetting();
   const devices = useEnvironmentIdentities();
-  const { useNicknames, assignments, colors } = useDeviceIdentity();
+  const { useNicknames, colors } = useDeviceIdentity();
 
   return (
     <SettingsSection id="custom-devices" title={gt`Devices`} hideTitle>
@@ -56,10 +58,7 @@ export function CustomDeviceSettings() {
         ) : (
           <ul className="divide-y divide-border/60">
             {devices.map(({ environmentId, label }) => {
-              const override = Object.hasOwn(colors, environmentId)
-                ? colors[environmentId]
-                : undefined;
-              const selected = override ?? assignments[environmentId]?.color;
+              const selected = deviceIconColor(colors, environmentId);
               return (
                 <li
                   key={environmentId}
@@ -102,8 +101,8 @@ export function CustomDeviceSettings() {
                       size="sm"
                       variant="ghost"
                       aria-label={gt`Reset icon color for ${{ device: label }}`}
-                      disabled={override === undefined}
-                      onClick={() => setDeviceColor(environmentId, null)}
+                      disabled={selected === "neutral"}
+                      onClick={() => setDeviceColor(environmentId, "neutral")}
                     >
                       <T>Reset color</T>
                     </Button>

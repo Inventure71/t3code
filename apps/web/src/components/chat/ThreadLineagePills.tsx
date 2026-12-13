@@ -48,6 +48,9 @@ import {
   type LineagePillNode,
 } from "./threadLineagePills.logic";
 
+export const LINEAGE_STOP_CLASS =
+  "pointer-events-none absolute opacity-0 group-hover/agent:pointer-events-auto group-hover/agent:opacity-100 group-focus-within/agent:pointer-events-auto group-focus-within/agent:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100";
+
 export function LineagePillButton({
   status,
   request,
@@ -107,13 +110,22 @@ export function LineagePillContent({
   timing?: ComponentProps<typeof AgentElapsed>["agent"] | undefined;
   reserveAction?: boolean;
 }) {
+  const actionSpace =
+    reserveAction &&
+    "group-hover/agent:me-7 group-focus-within/agent:me-7 pointer-coarse:me-7 [@media(hover:none)]:me-7";
   if (contextOnly) {
-    return <span className="block truncate text-xs text-muted-foreground">{title}</span>;
+    return (
+      <span className={cn("block truncate text-xs text-muted-foreground", actionSpace)}>
+        {title}
+      </span>
+    );
   }
   return (
     <span data-lineage-pill="" className="grid min-w-0 gap-0.5">
-      <span className={cn("flex h-6 min-w-0 items-center gap-1.5", reserveAction && "pe-6")}>
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
+      <span className="flex h-6 min-w-0 items-center gap-1.5">
+        <span className={cn("min-w-0 flex-1 truncate text-sm font-medium", actionSpace)}>
+          {title}
+        </span>
         {provider}
       </span>
       <span className="flex min-h-4 min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">

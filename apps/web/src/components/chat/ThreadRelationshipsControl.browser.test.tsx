@@ -482,7 +482,9 @@ it("keeps live work and unsettled failures in Active and identifies who should a
     "1/2",
   );
   expect(pill.querySelector("[data-agent-provider] .sr-only")?.textContent).toContain("Codex Hub");
-  expect(pill.querySelector("[data-agent-provider] svg")).not.toBeNull();
+  const provider = pill.querySelector("[data-agent-provider]")!;
+  expect(provider.querySelector("svg")).not.toBeNull();
+  expect(provider.getBoundingClientRect().right).toBeCloseTo(pill.getBoundingClientRect().right, 0);
   expect(pill.querySelector("[data-test-device]")?.getAttribute("data-test-device")).toBe(
     environmentId,
   );
@@ -511,6 +513,11 @@ it("keeps live work and unsettled failures in Active and identifies who should a
     .element(screen.getByRole("button", { name: "Legacy", exact: true }))
     .not.toBeInTheDocument();
   await title.hover();
+  const stop = screen.getByRole("button", { name: "Stop subagent Worktree agent" });
+  await expect.element(stop).toBeVisible();
+  const action = stop.element().getBoundingClientRect();
+  expect(action.right).toBeLessThanOrEqual(provider.getBoundingClientRect().left);
+  expect(title.element().getBoundingClientRect().right).toBeLessThanOrEqual(action.left);
   await expect.element(page.getByText("Worktree · feature-agent", { exact: true })).toBeVisible();
   await expect.element(page.getByText("/worktrees/agent-checkout", { exact: true })).toBeVisible();
 

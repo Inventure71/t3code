@@ -1,6 +1,11 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import { expect, it } from "vite-plus/test";
-import { assignDeviceIdentities, DEFAULT_DEVICE_IDENTITY } from "./deviceIdentity";
+import {
+  assignDeviceIdentities,
+  DEFAULT_DEVICE_IDENTITY,
+  DEVICE_COLORS,
+  deviceIconColor,
+} from "./deviceIdentity";
 
 it("keeps device identities through catalog changes and gives a same-model device its own code", () => {
   const laptop = { environmentId: EnvironmentId.make("laptop"), label: "Matteo’s MacBook Pro" };
@@ -8,9 +13,9 @@ it("keeps device identities through catalog changes and gives a same-model devic
   const rog = { environmentId: EnvironmentId.make("rog"), label: "ROG_Matteo" };
   const initial = assignDeviceIdentities(DEFAULT_DEVICE_IDENTITY, [laptop, mini, rog]);
   expect(initial.assignments).toEqual({
-    laptop: { nickname: "MAC", color: "red" },
-    mini: { nickname: "MIN", color: "teal" },
-    rog: { nickname: "ROG", color: "violet" },
+    laptop: { nickname: "MAC" },
+    mini: { nickname: "MIN" },
+    rog: { nickname: "ROG" },
   });
 
   const preferences = { ...initial, useNicknames: false, colors: { mini: "pink" as const } };
@@ -23,7 +28,10 @@ it("keeps device identities through catalog changes and gives a same-model devic
     ...initial.assignments,
     second: { nickname: "MBP" },
   });
-  expect(new Set(Object.values(next.assignments).map(({ color }) => color)).size).toBe(4);
+  expect(DEVICE_COLORS[0]).toBe("neutral");
+  expect(deviceIconColor(next.colors, second.environmentId)).toBe("neutral");
+  expect(deviceIconColor(next.colors, laptop.environmentId)).toBe("neutral");
+  expect(deviceIconColor(next.colors, mini.environmentId)).toBe("pink");
   expect(next.colors).toEqual({ mini: "pink" });
   expect(next.useNicknames).toBe(false);
 });

@@ -10,6 +10,7 @@ import {
 
 const STORAGE_KEY = "t3code:custom-device-identity";
 export const DEVICE_COLORS = [
+  "neutral",
   "red",
   "teal",
   "violet",
@@ -29,7 +30,6 @@ const Preferences = Schema.Struct({
     Schema.String,
     Schema.Struct({
       nickname: Schema.String.check(Schema.isPattern(/^[A-Z]{1,3}$/)),
-      color: Color,
     }),
   ),
   colors: Schema.Record(Schema.String, Color),
@@ -92,12 +92,6 @@ function findNickname(label: string, usedNames: ReadonlySet<string>) {
   }
 }
 
-const PREFERRED_COLORS = new Map<string, DeviceColor>([
-  ["MAC", "red"],
-  ["MIN", "teal"],
-  ["ROG", "violet"],
-]);
-
 export function assignDeviceIdentities(
   preferences: DeviceIdentityPreferences,
   devices: ReadonlyArray<Device>,
@@ -109,23 +103,13 @@ export function assignDeviceIdentities(
 
   const assignments = new Map(Object.entries(preferences.assignments));
   const usedNames = new Set(Object.values(preferences.assignments).map(({ nickname }) => nickname));
-  const usedColors = new Set([
-    ...Object.values(preferences.assignments).map(({ color }) => color),
-    ...Object.values(preferences.colors),
-  ]);
   for (const { environmentId, label } of pending) {
     if (assignments.has(environmentId)) continue;
     const nickname = findNickname(label, usedNames);
     if (nickname === undefined) continue;
 
-    const preferred = PREFERRED_COLORS.get(nickname);
-    const color =
-      preferred && !usedColors.has(preferred)
-        ? preferred
-        : (DEVICE_COLORS.find((candidate) => !usedColors.has(candidate)) ?? DEVICE_COLORS[0]);
-    assignments.set(environmentId, { nickname, color });
+    assignments.set(environmentId, { nickname });
     usedNames.add(nickname);
-    usedColors.add(color);
   }
   return { ...preferences, assignments: Object.fromEntries(assignments) };
 }
@@ -156,9 +140,16 @@ export function setUseDeviceNicknames(useNicknames: boolean) {
   updateDeviceIdentity((current) => ({ ...current, useNicknames }));
 }
 
-export function setDeviceColor(environmentId: EnvironmentId, color: DeviceColor | null) {
+export function deviceIconColor(
+  colors: DeviceIdentityPreferences["colors"],
+  id: EnvironmentId,
+): DeviceColor {
+  return Object.hasOwn(colors, id) ? (colors[id] ?? "neutral") : "neutral";
+}
+
+export function setDeviceColor(environmentId: EnvironmentId, color: DeviceColor) {
   updateDeviceIdentity((current) => {
-    if (color !== null)
+    if (color !== "neutral")
       return { ...current, colors: { ...current.colors, [environmentId]: color } };
     const colors = { ...current.colors };
     delete colors[environmentId];
