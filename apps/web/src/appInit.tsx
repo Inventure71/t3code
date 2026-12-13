@@ -1,3 +1,4 @@
+import { startWorkspaceObservations } from "./workspaceObservations";
 import {
   scopedThreadKey,
   scopeProjectRef,
@@ -341,6 +342,7 @@ export function startAppServices(): AppRouter {
   startLegacyThreadMigrationToast();
   startPermissionUpdateNotices(router);
   startThreadNotifications(appAtomRegistry, router);
+  if (isCustomMacFrontend) startWorkspaceObservations(router, appAtomRegistry);
   if (isCustomMacFrontend) startGlossReplyObservation(router, appAtomRegistry);
   startGuideRunNotifications(appAtomRegistry, router);
   if (isElectron) startDesktopUpdateLaunchNotice();

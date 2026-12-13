@@ -57,12 +57,13 @@ export function pinnedPromptId(
   range: { start: number | null; end: number | null },
   gapRows: readonly number[],
   bodyAboveViewport: (index: number) => boolean,
+  focused = false,
 ) {
   const { start, end } = range;
   if (start === null || end === null) return null;
   const prompt = prompts.findLast((item) => item.rowIndex <= end);
-  if (!prompt || prompt.rowIndex > start) return null;
-  if (prompt.rowIndex === start && !bodyAboveViewport(start)) return null;
+  if (!prompt || (!focused && prompt.rowIndex > start)) return null;
+  if (!focused && prompt.rowIndex === start && !bodyAboveViewport(start)) return null;
   if (gapRows.some((index) => index > prompt.rowIndex && index <= start)) return null;
   return prompt.id;
 }

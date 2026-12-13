@@ -13,7 +13,13 @@ import {
 import { expect, it } from "vite-plus/test";
 import { makeStreamingTimelineFixture, makeThreadFixture } from "../test-fixtures";
 import { currentAgentPlan } from "../state/customAgents";
-import { collectAgents, highlightedAgents, launchSender, layoutAgents } from "./agentMap.logic";
+import {
+  filterConnections,
+  collectAgents,
+  highlightedAgents,
+  launchSender,
+  layoutAgents,
+} from "./agentMap.logic";
 
 const mac = EnvironmentId.make("mac");
 const mini = EnvironmentId.make("mini");
@@ -97,6 +103,18 @@ it("uses the original launch sender alone and never a later message, fork or sim
   expect(reads).toEqual([threadId]);
   expect(rows.get(threadKey(target))).toMatchObject({ parent: key, edge: "launch" });
   expect(layoutAgents(rows, all, false)).toHaveLength(2);
+  const day = 86400000;
+  const now = Date.parse(launched.createdAt) + day * 2;
+  const prefs = { mode: "relevant", days: 1, hidden: [] } as const;
+  const id = threadKey(target);
+  const filtered = filterConnections(rows, prefs, now, day, () => undefined);
+  expect(filtered.rows.get(id)?.parent).toBeNull();
+  expect(filterConnections(rows, prefs, now, day, () => now - 1000).rows.get(id)?.parent).toBe(key);
+  expect(
+    filterConnections(rows, { ...prefs, mode: "all" }, now, day, () => undefined).rows.get(id)
+      ?.parent,
+  ).toBe(key);
+  expect(rows.get(id)?.parent).toBe(key);
   expect(collectAgents([launched], () => ref, noAgents).get(threadKey(target))?.parent).toBeNull();
 });
 

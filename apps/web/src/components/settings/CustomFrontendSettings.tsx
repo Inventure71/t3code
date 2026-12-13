@@ -1,3 +1,6 @@
+import { FocusTimer } from "../FocusTimer";
+import { Input as TimerInput } from "../ui/input";
+import { useFocusSession } from "../../customFocus";
 import { useState } from "react";
 import { toggleFocus, useFocusMode } from "../../customFocus";
 import { cn } from "../../lib/utils";
@@ -310,6 +313,7 @@ function SidebarSample() {
 
 export function FocusSettings() {
   const gt = useGT();
+  const locked = useFocusSession() > 0;
   const active = useFocusMode();
   const [prefs, update] = useCustomFrontendPreferences();
   const setting = useSearchableSetting();
@@ -333,20 +337,73 @@ export function FocusSettings() {
           control={
             <div className="flex items-center gap-3">
               <kbd className="font-mono text-xs text-muted-foreground">⌘⌥F</kbd>
-              <Switch checked={active} onCheckedChange={toggleFocus} aria-label={gt`Focus mode`} />
+              <FocusTimer />
+              <Switch
+                disabled={locked}
+                checked={active}
+                onCheckedChange={toggleFocus}
+                aria-label={gt`Focus mode`}
+              />
             </div>
           }
         />
       </SettingsSection>
+      <SettingsSection title={gt`Focus timer`}>
+        <SettingsRow
+          title={gt`Default minutes`}
+          control={
+            <div className="w-24">
+              <TimerInput
+                key={prefs.focusMinutes}
+                type="number"
+                size="sm"
+                min={1}
+                max={1440}
+                aria-label={gt`Default minutes`}
+                disabled={locked}
+                defaultValue={prefs.focusMinutes}
+                onBlur={(e) => {
+                  const n = Number(e.target.value);
+                  if (!locked && Number.isInteger(n) && n >= 1 && n <= 1440)
+                    update({ focusMinutes: n });
+                  else e.target.value = String(prefs.focusMinutes);
+                }}
+              />
+            </div>
+          }
+        />
+        {(
+          [
+            ["focusAutoLock", gt`Lock automatically when starting Focus`],
+            ["focusKeep", gt`Stay focused after the timer ends`],
+            ["focusNotify", gt`Notify me when the timer ends`],
+            ["focusCountdown", gt`Show countdown in header`],
+            ["focusEmergency", gt`Allow emergency unlock with a 15-second hold`],
+          ] as const
+        ).map(([key, label]) => (
+          <SettingsRow
+            key={key}
+            title={label}
+            control={
+              <Switch
+                disabled={locked}
+                checked={prefs[key]}
+                aria-label={label}
+                onCheckedChange={(v) => update({ [key]: v })}
+              />
+            }
+          />
+        ))}
+      </SettingsSection>
       <SettingsSection title={gt`While focused`}>
         <SettingsRow
           {...setting("custom-focus-scope")}
-          aria-disabled={!prefs.focusSidebar}
+          aria-disabled={locked || !prefs.focusSidebar}
           devicePreference
           control={
             <Select
               value={prefs.focusScope}
-              disabled={!prefs.focusSidebar}
+              disabled={locked || !prefs.focusSidebar}
               onValueChange={(value) => {
                 const focusScope = FOCUS_SCOPES.find((scope) => scope === value);
                 if (focusScope) update({ focusScope });
@@ -372,6 +429,7 @@ export function FocusSettings() {
             title={label}
             control={
               <Switch
+                disabled={locked}
                 checked={prefs[key]}
                 onCheckedChange={(v) => update({ [key]: v })}
                 aria-label={label}

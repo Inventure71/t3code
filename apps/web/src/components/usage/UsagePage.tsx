@@ -1,3 +1,5 @@
+import { isCustomMacFrontend } from "../../customMacFrontend";
+import { UsageForecast } from "./UsageForecast";
 import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
 import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
@@ -206,7 +208,8 @@ export function UsagePage() {
       preferences.windowDays === 1 ? "hour" : "day",
     ),
   }));
-  const metric = preferences.metric;
+  const [forecast, setForecast] = useState(false);
+  const metric = forecast ? "forecast" : preferences.metric;
   const showingLimits = metric === "limits";
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [limitsNow, setLimitsNow] = useState(() => Date.now());
@@ -265,7 +268,9 @@ export function UsagePage() {
       window: makeWindow(days, undefined, days === 1 ? "hour" : "day"),
     });
   };
-  const selectMetric = (nextMetric: UsageMetric) => {
+  const selectMetric = (nextMetric: UsageMetric | "forecast") => {
+    setForecast(nextMetric === "forecast");
+    if (nextMetric === "forecast") return;
     if (nextMetric === "limits") setLimitsNow(Date.now());
     updatePreferences({ metric: nextMetric });
   };
@@ -348,10 +353,12 @@ export function UsagePage() {
     }
     refreshingRef.current = true;
     setIsRefreshing(true);
-    void refresh(nextWindow).finally(() => {
-      refreshingRef.current = false;
-      setIsRefreshing(false);
-    });
+    void Promise.allSettled([refresh(nextWindow), forecast ? refreshLimits() : undefined]).finally(
+      () => {
+        refreshingRef.current = false;
+        setIsRefreshing(false);
+      },
+    );
   };
   const connectedLimitsEnvironments = environmentIdsKey(
     [...presentations]
@@ -368,8 +375,8 @@ export function UsagePage() {
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes provider limits from the server when the connected environment set changes
   useEffect(() => {
-    if (showingLimits && connectedLimitsEnvironments) autoRefreshLimits();
-  }, [showingLimits, connectedLimitsEnvironments]);
+    if ((forecast || showingLimits) && connectedLimitsEnvironments) autoRefreshLimits();
+  }, [forecast, showingLimits, connectedLimitsEnvironments]);
 
   const days = enumerateDays(shownWindow.sinceDay, shownWindow.untilDay);
   const hours =
@@ -452,7 +459,7 @@ export function UsagePage() {
           value={[metric]}
           onValueChange={(next) => {
             const value = next[0];
-            if (isUsageMetric(value)) selectMetric(value);
+            if (value === "forecast" || isUsageMetric(value)) selectMetric(value);
           }}
         >
           {METRIC_OPTIONS.map((option) => (
@@ -460,12 +467,13 @@ export function UsagePage() {
               {m(option.label)}
             </Toggle>
           ))}
+          {isCustomMacFrontend && <Toggle value="forecast">{gt`Forecast`}</Toggle>}
         </ToggleGroup>
         <Button
           onClick={refreshWindow}
           aria-label={showingLimits ? gt`Refresh limits` : gt`Refresh usage`}
           aria-busy={isRefreshing}
-          disabled={isRefreshing || (!showingLimits && !canReadDiagnostics)}
+          disabled={isRefreshing || (!forecast && !showingLimits && !canReadDiagnostics)}
           size="icon-sm"
           variant="ghost"
         >
@@ -499,7 +507,7 @@ export function UsagePage() {
         <Select
           value={metric}
           onValueChange={(value) => {
-            if (isUsageMetric(value)) selectMetric(value);
+            if (value === "forecast" || isUsageMetric(value)) selectMetric(value);
           }}
         >
           <SelectTrigger
@@ -508,7 +516,9 @@ export function UsagePage() {
             variant="ghost"
             className="w-auto min-w-0"
           >
-            <SelectValue>{metricOptionLabel && m(metricOptionLabel)}</SelectValue>
+            <SelectValue>
+              {forecast ? gt`Forecast` : metricOptionLabel && m(metricOptionLabel)}
+            </SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
             {METRIC_OPTIONS.map((option) => (
@@ -516,13 +526,14 @@ export function UsagePage() {
                 {m(option.label)}
               </SelectItem>
             ))}
+            {isCustomMacFrontend && <SelectItem value="forecast">{gt`Forecast`}</SelectItem>}
           </SelectPopup>
         </Select>
         <Button
           onClick={refreshWindow}
           aria-label={showingLimits ? gt`Refresh limits` : gt`Refresh usage`}
           aria-busy={isRefreshing}
-          disabled={isRefreshing || (!showingLimits && !canReadDiagnostics)}
+          disabled={isRefreshing || (!forecast && !showingLimits && !canReadDiagnostics)}
           size="icon-sm"
           variant="ghost"
         >
@@ -554,6 +565,13 @@ export function UsagePage() {
                     ? gt`Select an environment to see limits.`
                     : gt`Select an environment to see usage.`}
               </p>
+            ) : forecast ? (
+              <UsageForecast
+                ids={selectedEnvironmentIds}
+                hidden={hiddenProviders}
+                shown={showingKept ? null : shown}
+                partial={isPartial}
+              />
             ) : showingLimits ? (
               <UsageLimitsSection
                 selectedEnvironmentIds={selectedEnvironmentIds}

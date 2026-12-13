@@ -1,3 +1,4 @@
+import { useAgentConnections } from "./AgentConnections";
 import { useAtomValue } from "@effect/atom-react";
 import { projectKey, parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import {
@@ -306,7 +307,7 @@ function AgentMapContent() {
   const projects = new Map(
     useProjects().map((p) => [projectKey({ environmentId: p.environmentId, projectId: p.id }), p]),
   );
-  const rows = useAtomValue(mapRows);
+  const { rows, controls } = useAgentConnections(useAtomValue(mapRows));
   const live = [...rows.values()].filter((row) => row.live);
   const devices = [...new Set(live.map((row) => row.ref.environmentId))];
   if (filters.device && !devices.includes(filters.device)) devices.push(filters.device);
@@ -323,6 +324,7 @@ function AgentMapContent() {
         <WaypointsIcon className="size-4 text-muted-foreground" />
         <DialogTitle>{gt`Agent map`}</DialogTitle>
         <span className="me-auto text-xs text-muted-foreground tabular-nums">{matching}</span>
+        {controls}
         <Menu>
           <MenuTrigger render={<Button size="sm" variant="ghost" />}>
             <span className="max-w-36 truncate">

@@ -1,0 +1,221 @@
+import { getProjectionArrayReplacementIndex } from "@t3tools/client-runtime/state/orchestration-v2-projection";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
+import type { ScopedThreadRef, UsageProviderKind } from "@t3tools/contracts";
+import type { AnyRouter } from "@tanstack/react-router";
+import * as DateTime from "effect/DateTime";
+import type { AtomRegistry } from "effect/reactivity";
+import { environmentThreadDetails, runningThreadKeepAliveAtom } from "./state/threads";
+import { resolveThreadRouteTarget } from "./threadRoutes";
+import { PROVIDER_PRESENTATION } from "./components/usage/usageProviders";
+import { useEffect, useState } from "react";
+
+export type Reading = {
+  kind: "limit";
+  id: string;
+  time: number;
+  series: string;
+  reset: number | null;
+  left: number;
+};
+export type Charge = {
+  kind: "turn";
+  id: string;
+  time: number;
+  thread: string;
+  provider: UsageProviderKind;
+  model: string;
+  input: number;
+  output: number;
+  read: number;
+  write: number;
+};
+type Contact = { kind: "contact"; id: string; time: number; pair: string };
+type Sample = Reading | Charge | Contact;
+export const dayMs = 86400000;
+export const pairKey = (a: string, b: string) => JSON.stringify([a, b].sort());
+let database: Promise<IDBDatabase> | undefined;
+function open() {
+  return (database ??= new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open("custom-workspace-history", 2);
+    request.onupgradeneeded = () => {
+      const table = request.result.objectStoreNames.contains("samples")
+        ? request.transaction!.objectStore("samples")
+        : request.result.createObjectStore("samples", { keyPath: "id" });
+      table.createIndex("byKindTime", ["kind", "time"]);
+      if (!table.indexNames.contains("time")) table.createIndex("time", "time");
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  }));
+}
+const updates = new EventTarget();
+let lastClean = 0;
+let failed = false;
+function failure() {
+  failed = true;
+  updates.dispatchEvent(new Event("failure"));
+}
+export function record(samples: Sample[]) {
+  if (!samples.length) return;
+  void open()
+    .then((db) => {
+      const tx = db.transaction("samples", "readwrite");
+      const store = tx.objectStore("samples");
+      const now = Date.now();
+      if (now - lastClean > dayMs) {
+        lastClean = now;
+        const old = store.index("time").openKeyCursor(IDBKeyRange.upperBound(now - 91 * dayMs));
+        old.onsuccess = () => {
+          const cursor = old.result;
+          if (cursor) {
+            store.delete(cursor.primaryKey);
+            cursor.continue();
+          }
+        };
+      }
+      for (const sample of samples) if (sample.time > now - 91 * dayMs) store.put(sample);
+      tx.oncomplete = () => {
+        for (const kind of new Set(samples.map((s) => s.kind)))
+          updates.dispatchEvent(new Event(kind));
+      };
+      tx.onabort = failure;
+    })
+    .catch(failure);
+}
+export function useSamples<K extends Sample["kind"]>(kind: K, enabled = true) {
+  const [rows, setRows] = useState<Extract<Sample, { kind: K }>[]>([]);
+  const [error, setError] = useState(() => failed);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribe to the local observation store only while the relevant view is mounted
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    const fail = () => {
+      if (active) setError(true);
+    };
+    const read = () => {
+      void open()
+        .then((db) => {
+          const query = db
+            .transaction("samples")
+            .objectStore("samples")
+            .index("byKindTime")
+            .getAll(
+              IDBKeyRange.bound(
+                [kind, Date.now() - (kind === "limit" ? 7 : 91) * dayMs],
+                [kind, Number.MAX_SAFE_INTEGER],
+              ),
+            );
+          query.onsuccess = () => {
+            if (active) setRows(query.result);
+          };
+          query.onerror = fail;
+        })
+        .catch(fail);
+    };
+    read();
+    updates.addEventListener(kind, read);
+    updates.addEventListener("failure", fail);
+    return () => {
+      active = false;
+      updates.removeEventListener(kind, read);
+      updates.removeEventListener("failure", fail);
+    };
+  }, [kind, enabled]);
+  return { rows, error };
+}
+const providers = new Map(
+  Object.entries(PROVIDER_PRESENTATION).map(([name, value]) => [
+    value.driverKind,
+    name as UsageProviderKind,
+  ]),
+);
+export function startWorkspaceObservations(router: AnyRouter, registry: AtomRegistry.AtomRegistry) {
+  const watched = new Map<string, () => void>();
+  function observe(ref: ScopedThreadRef) {
+    const atom = environmentThreadDetails.quietThreadAtom(ref);
+    const thread = threadKey(ref);
+    let previous: ThreadStructure | undefined;
+    function read() {
+      const p = registry.get(atom)?.projection;
+      if (!p || previous === p) return;
+      const batch: Sample[] = [];
+      if (p.providerTurns !== previous?.providerTurns) {
+        const drivers = new Map(p.providerThreads.map((t) => [t.id, t.driver]));
+        for (const [index, t] of p.providerTurns.entries()) {
+          if (t === previous?.providerTurns[index] || !t.completedAt || !t.model) continue;
+          const usage = t.turnTokenUsage;
+          const driver = drivers.get(t.providerThreadId);
+          const provider = driver && providers.get(driver);
+          if (
+            !provider ||
+            usage?.usageStatus !== "complete" ||
+            usage.localCommand ||
+            (usage.models?.length ?? 0) > 1
+          )
+            continue;
+          const cached = usage.cachedInputTokens ?? 0;
+          const write = usage.cacheCreationTokens ?? 0;
+          batch.push({
+            id: JSON.stringify(["turn", thread, t.id]),
+            kind: "turn",
+            time: DateTime.toEpochMillis(t.completedAt),
+            thread,
+            provider,
+            model: t.model,
+            input: Math.max(0, usage.inputTokens - cached - write),
+            read: cached,
+            write,
+            output: usage.outputTokens,
+          });
+        }
+      }
+      const items = p.visibleTurnItems;
+      const prior = previous?.visibleTurnItems;
+      if (items !== prior) {
+        const changed = prior && getProjectionArrayReplacementIndex(prior, items);
+        const end = changed === undefined ? items.length : changed + 1;
+        for (let i = changed ?? 0; i < end; i++) {
+          const row = items[i]!;
+          if (row === prior?.[i] || row.visibility !== "local" || row.item.type !== "user_message")
+            continue;
+          const item = row.item;
+          const sender =
+            item.linkedSender ??
+            (item.senderThreadId ? scopeThreadRef(ref.environmentId, item.senderThreadId) : null);
+          if (!sender || String(item.messageId) === ref.threadId) continue;
+          const pair = pairKey(thread, threadKey(sender));
+          const time = DateTime.toEpochMillis(item.startedAt ?? item.updatedAt);
+          batch.push({ kind: "contact", id: JSON.stringify(["contact", pair, time]), pair, time });
+        }
+      }
+      previous = p;
+      record(batch);
+    }
+    const stop = registry.subscribe(atom, read, { immediate: true });
+    return () => {
+      read();
+      stop();
+    };
+  }
+  function sync() {
+    const wanted = new Map<string, ScopedThreadRef>();
+    for (const [env, ids] of registry.get(runningThreadKeepAliveAtom)) {
+      for (const id of ids) {
+        const ref = scopeThreadRef(env, id);
+        wanted.set(threadKey(ref), ref);
+      }
+    }
+    const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
+    if (target?.kind === "server") wanted.set(threadKey(target.threadRef), target.threadRef);
+    for (const [key, stop] of watched)
+      if (!wanted.has(key)) {
+        stop();
+        watched.delete(key);
+      }
+    for (const [key, ref] of wanted) if (!watched.has(key)) watched.set(key, observe(ref));
+  }
+  registry.subscribe(runningThreadKeepAliveAtom, sync, { immediate: true });
+  router.subscribe("onResolved", sync);
+}

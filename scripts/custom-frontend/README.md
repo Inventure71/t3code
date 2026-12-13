@@ -97,6 +97,12 @@ Dashed lines show an independent thread when its launch message identifies
 the sender. Filters keep parent threads visible for context. Click a node to
 open its thread. A provider task without a separate thread opens its parent.
 
+Use **Connections** to hide a link or restore it. This changes only the
+map. **Relevant** separates launches from inactive parents after 24 hours
+by default. A message observed between those threads restarts the clock.
+**All connections** reveals the original links. **Delegations only** hides
+launches. A start date means no later message has been observed locally.
+
 Hover over a progress ring to see the current run’s checklist. The ring
 counts completed steps. It can change when an agent revises its plan.
 An activity icon means the agent is working without an available checklist.
@@ -104,6 +110,20 @@ An activity icon means the agent is working without an available checklist.
 
 In the **Lineage** menu choose **Open subagents in panel** to switch
 between **Tree** and **Status**, or choose **Legacy** for the original rows.
+
+## Usage
+
+Open **Usage → Forecast** to see how long each subscription window may
+last. Estimates need three recent readings spanning at least five minutes.
+Refresh to request a new reading. The date range controls the cost breakdown.
+Choose **Thread** and **Direct only** to switch between a thread's own cost
+and its total with delegated work.
+
+The frontend stores quota readings, observed message times and completed
+turn counts locally for up to 91 days, without message text. Thread, agent
+and project costs estimate shares of T3's cost totals from matching turns.
+**Unattributed** includes work the frontend hasn't seen or couldn't match.
+Subscription limits use the provider's reported percentages.
 
 ## Sidebar, attention, and stashes
 
@@ -129,6 +149,12 @@ In **Settings → Custom → Focus**, choose **Current thread** for a single
 conversation or **All active work** to include running threads across
 projects. You can also turn off sidebar filtering, dim Ripple, hide
 intermediate work and emphasize replies and the composer.
+
+Click the timer beside Focus to lock it or add time. The lock survives
+a restart. By default Focus stays on when the timer ends. Configure the
+timer before starting a lock. If you enabled emergency unlock, hold the
+button in the timer menu for 15 seconds. The title bar keeps your prompt
+visible in Focus even when you jump back to it.
 
 When your message scrolls out of view, click its preview in the title bar
 to jump back. In narrow windows, hover over the return arrow to read the

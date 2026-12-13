@@ -652,8 +652,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
 
   const preferredVisibility = useClientSettings((settings) => settings.toolCallVisibility);
   const [customOptions] = useCustomFrontendPreferences();
+  const focused = useFocusMode();
   const preferredToolCallVisibility =
-    useFocusMode() && customOptions.focusTools ? "zen" : preferredVisibility;
+    focused && customOptions.focusTools ? "zen" : preferredVisibility;
   const screenReaderAnnouncements = useClientSettings(
     (settings) => settings.screenReaderAnnouncements,
   );
@@ -1164,8 +1165,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
     const visibleRange = resolveTimelineMinimapVisibleRange({ ...state, scroll });
     if (isCustomMacFrontend) {
       setStickyId(
-        pinnedPromptId(prompts, visibleRange, gapRows, (index) =>
-          isPromptClipped(state.elementAtIndex(index), viewport),
+        pinnedPromptId(
+          prompts,
+          visibleRange,
+          gapRows,
+          (index) => isPromptClipped(state.elementAtIndex(index), viewport),
+          focused,
         ),
       );
     }
@@ -1224,8 +1229,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the minimap skips refreshes until the restore commits, and the restore can land without a scroll event
   useLayoutEffect(() => {
-    if (!restoringThreadPosition) scheduleMinimapRefresh();
-  }, [restoringThreadPosition, scheduleMinimapRefresh]);
+    if (!restoringThreadPosition) {
+      if (!focused || prompts.length) scheduleMinimapRefresh();
+    }
+  }, [restoringThreadPosition, scheduleMinimapRefresh, focused, prompts]);
 
   // The measurement the last remember wrote, so a follow release can rewrite
   // it without reading render state from a listener.

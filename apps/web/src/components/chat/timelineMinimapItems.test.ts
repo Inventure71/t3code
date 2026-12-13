@@ -49,6 +49,8 @@ it("keeps the last personal prompt pinned across agent updates and folded questi
   expect(pin(2, 4)).toBe("steer");
   expect(pin(4, 4, [3])).toBeNull();
   expect(pin(4, 5)).toBeNull();
+  expect(pinnedPromptId(prompts, { start: 4, end: 5 }, [], () => false, true)).toBe("next");
+  expect(pinnedPromptId(prompts, { start: 4, end: 4 }, [3], () => false, true)).toBeNull();
 });
 
 describe("resolveTimelineMinimapPreview", () => {

@@ -277,3 +277,48 @@ export function highlightedAgents(points: readonly AgentPoint[], key: string | n
   }
   return related;
 }
+
+export function filterConnections(
+  original: Map<string, AgentRow>,
+  prefs: {
+    mode: "all" | "relevant" | "delegations";
+    days: number;
+    hidden: readonly string[];
+    kept?: readonly string[];
+  },
+  now: number,
+  day: number,
+  lastMessage: (a: string, b: string) => number | undefined,
+) {
+  const rows = new Map(original);
+  const hiddenIds = new Set(prefs.hidden);
+  const visible = new Set<string>();
+  for (const row of original.values()) {
+    if (!row.live) continue;
+    let node: AgentRow | undefined = row;
+    while (node && !visible.has(node.key)) {
+      visible.add(node.key);
+      node = node.parent ? original.get(node.parent) : undefined;
+    }
+  }
+  const links = [];
+  for (const key of visible) {
+    const child = original.get(key)!;
+    if (!child.parent || child.native) continue;
+    const parent = original.get(child.parent);
+    if (!parent) continue;
+    const id = JSON.stringify([child.parent, child.key]);
+    const contact = lastMessage(child.parent, child.key);
+    const age = Math.floor((now - (contact ?? Date.parse(child.shell.createdAt))) / day);
+    const stale =
+      !prefs.kept?.includes(id) && child.edge === "launch" && !parent.live && age >= prefs.days;
+    const hidden = hiddenIds.has(id);
+    links.push({ id, parent, child, age, contact, hidden, stale });
+    if (
+      prefs.mode !== "all" &&
+      (hidden || (prefs.mode === "delegations" ? child.edge === "launch" : stale))
+    )
+      rows.set(key, { ...child, parent: null });
+  }
+  return { rows, links };
+}

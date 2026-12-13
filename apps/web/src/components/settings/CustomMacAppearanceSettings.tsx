@@ -1,3 +1,4 @@
+import { useFocusSession } from "../../customFocus";
 import { RippleSample, RippleControls } from "./RippleControls";
 import { Tabs } from "@base-ui/react/tabs";
 import {
@@ -102,6 +103,7 @@ export function CustomMacAppearanceSettings() {
   const gt = useGT();
   const hash = useLocation({ select: (location) => location.hash });
   const target = hash.replace(/^#/, "");
+  const locked = useFocusSession() > 0;
   const [, , resetCustom] = useCustomFrontendPreferences();
   const [, setReading] = useGlossReading();
   const [, setFormatter] = useFormatterSettings();
@@ -180,20 +182,24 @@ export function CustomMacAppearanceSettings() {
       </Tabs.Root>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border/60 pt-3">
         <CustomFrontendHealthStatus />
-        <ResetCustomPreferences
-          onReset={() => {
-            resetCustom();
-            resetDeviceIdentityPreferences();
-            resetGroupSmartPreferences();
-            setReading(DEFAULT_GLOSS_READING);
-            setFormatter("colors");
-            setGloss(DEFAULT_GLOSS_STYLE);
-            setRipple({ switchMinutes: DEFAULT_RIPPLE_SWITCH_MINUTES });
-            setPointerMode(DEFAULT_RIPPLE_POINTER_MODE);
-            setLive(DEFAULT_RIPPLE_LIVE_SETTINGS);
-            setResetKey((current) => current + 1);
-          }}
-        />
+        {locked ? (
+          <span className="text-xs text-muted-foreground">{gt`Preferences can be reset after Focus unlocks`}</span>
+        ) : (
+          <ResetCustomPreferences
+            onReset={() => {
+              resetCustom();
+              resetDeviceIdentityPreferences();
+              resetGroupSmartPreferences();
+              setReading(DEFAULT_GLOSS_READING);
+              setFormatter("colors");
+              setGloss(DEFAULT_GLOSS_STYLE);
+              setRipple({ switchMinutes: DEFAULT_RIPPLE_SWITCH_MINUTES });
+              setPointerMode(DEFAULT_RIPPLE_POINTER_MODE);
+              setLive(DEFAULT_RIPPLE_LIVE_SETTINGS);
+              setResetKey((current) => current + 1);
+            }}
+          />
+        )}
       </div>
     </SettingsPageContainer>
   );
