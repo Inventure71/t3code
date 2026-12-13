@@ -49,7 +49,11 @@ import {
 } from "./threadLineagePills.logic";
 
 export const LINEAGE_STOP_CLASS =
-  "pointer-events-none absolute opacity-0 group-hover/agent:pointer-events-auto group-hover/agent:opacity-100 group-focus-within/agent:pointer-events-auto group-focus-within/agent:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100";
+  "pointer-events-none absolute opacity-0 group-hover/agent:pointer-events-auto group-hover/agent:opacity-100 group-has-[:focus-visible]/agent:pointer-events-auto group-has-[:focus-visible]/agent:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100";
+
+// Center the 24px Stop target over the 16px provider without moving the title.
+export const LINEAGE_PILL_STOP_POSITION =
+  "end-[calc(var(--sidebar-row-content-inset)-var(--spacing))] top-1 flex";
 
 export function LineagePillButton({
   status,
@@ -110,12 +114,9 @@ export function LineagePillContent({
   timing?: ComponentProps<typeof AgentElapsed>["agent"] | undefined;
   reserveAction?: boolean;
 }) {
-  const actionSpace =
-    reserveAction &&
-    "group-hover/agent:me-7 group-focus-within/agent:me-7 pointer-coarse:me-7 [@media(hover:none)]:me-7";
   if (contextOnly) {
     return (
-      <span className={cn("block truncate text-xs text-muted-foreground", actionSpace)}>
+      <span className={cn("block truncate text-xs text-muted-foreground", reserveAction && "pe-6")}>
         {title}
       </span>
     );
@@ -123,10 +124,14 @@ export function LineagePillContent({
   return (
     <span data-lineage-pill="" className="grid min-w-0 gap-0.5">
       <span className="flex h-6 min-w-0 items-center gap-1.5">
-        <span className={cn("min-w-0 flex-1 truncate text-sm font-medium", actionSpace)}>
-          {title}
-        </span>
-        {provider}
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
+        {reserveAction ? (
+          <span className="inline-flex size-4 shrink-0 group-hover/agent:opacity-0 group-has-[:focus-visible]/agent:opacity-0 pointer-coarse:opacity-0 [@media(hover:none)]:opacity-0">
+            {provider}
+          </span>
+        ) : (
+          provider
+        )}
       </span>
       <span className="flex min-h-4 min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">
         <DeviceBadge

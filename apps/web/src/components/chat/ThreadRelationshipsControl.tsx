@@ -6,6 +6,7 @@ import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { isCustomMacFrontend } from "../../customMacFrontend";
 import {
+  LINEAGE_PILL_STOP_POSITION,
   LINEAGE_STOP_CLASS,
   LineagePillBranches,
   LineagePillContent,
@@ -1307,10 +1308,7 @@ export function ThreadRelationshipsPanel(props: {
           <div
             className={cn(
               LINEAGE_STOP_CLASS,
-              "right-1",
-              pill
-                ? "top-1 group-has-[[data-agent-provider]]/agent:right-8"
-                : "top-1/2 -translate-y-1/2",
+              pill ? LINEAGE_PILL_STOP_POSITION : "right-1 top-1/2 -translate-y-1/2",
             )}
           >
             <SharedTooltipTrigger

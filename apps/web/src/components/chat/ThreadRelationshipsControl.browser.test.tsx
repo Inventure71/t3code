@@ -484,7 +484,9 @@ it("keeps live work and unsettled failures in Active and identifies who should a
   expect(pill.querySelector("[data-agent-provider] .sr-only")?.textContent).toContain("Codex Hub");
   const provider = pill.querySelector("[data-agent-provider]")!;
   expect(provider.querySelector("svg")).not.toBeNull();
+  const titleWidth = title.element().getBoundingClientRect().width;
   expect(provider.getBoundingClientRect().right).toBeCloseTo(pill.getBoundingClientRect().right, 0);
+  expect(provider.checkVisibility({ opacityProperty: true })).toBe(true);
   expect(pill.querySelector("[data-test-device]")?.getAttribute("data-test-device")).toBe(
     environmentId,
   );
@@ -515,11 +517,18 @@ it("keeps live work and unsettled failures in Active and identifies who should a
   await title.hover();
   const stop = screen.getByRole("button", { name: "Stop subagent Worktree agent" });
   await expect.element(stop).toBeVisible();
+  const icon = provider.getBoundingClientRect();
   const action = stop.element().getBoundingClientRect();
-  expect(action.right).toBeLessThanOrEqual(provider.getBoundingClientRect().left);
-  expect(title.element().getBoundingClientRect().right).toBeLessThanOrEqual(action.left);
+  expect(stop.element().checkVisibility({ opacityProperty: true })).toBe(true);
+  expect(action.x + action.width / 2).toBeCloseTo(icon.x + icon.width / 2, 0);
+  expect(action.y + action.height / 2).toBeCloseTo(icon.y + icon.height / 2, 0);
+  expect(provider.checkVisibility({ opacityProperty: true })).toBe(false);
+  expect(title.element().getBoundingClientRect().width).toBe(titleWidth);
   await expect.element(page.getByText("Worktree · feature-agent", { exact: true })).toBeVisible();
   await expect.element(page.getByText("/worktrees/agent-checkout", { exact: true })).toBeVisible();
+  await active.hover();
+  expect(provider.checkVisibility({ opacityProperty: true })).toBe(true);
+  expect(stop.element().checkVisibility({ opacityProperty: true })).toBe(false);
 
   await screen.getByRole("button", { name: "All", exact: true }).click();
   await expect

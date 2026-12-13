@@ -13,7 +13,7 @@ import { useState, type ReactNode } from "react";
 import { AgentElapsed } from "./AgentElapsed";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
-import { LINEAGE_STOP_CLASS } from "./ThreadLineagePills";
+import { LINEAGE_PILL_STOP_POSITION, LINEAGE_STOP_CLASS } from "./ThreadLineagePills";
 import { ThreadRelationshipIcon } from "./ThreadRelationshipIcon";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { cn } from "../../lib/utils";
@@ -171,45 +171,44 @@ export function ThreadLineageWorkflowRow({
   const Wrapper = compact ? "div" : "li";
   return (
     <Wrapper className="group" data-workflow-expanded={expanded ? "" : undefined}>
-      <div className={cn("group/agent relative", THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS)}>
-        {header}
-        {onStop ? (
-          <div
-            className={cn(
-              LINEAGE_STOP_CLASS,
-              "right-9",
-              compact
-                ? "top-1 group-has-[[data-agent-provider]]/agent:right-16"
-                : "top-1/2 -translate-y-1/2",
-            )}
-          >
-            <SharedTooltipTrigger
-              render={
-                <ThreadDetailsControl
-                  size="icon-xs"
-                  variant="ghost"
-                  part="icon"
-                  tone="destructive"
-                  aria-label={gt`Stop workflow ${{ label }}`}
-                  disabled={stopDisabled}
-                  onClick={onStop}
-                />
-              }
-              label={
-                <>
-                  <T>Stop entire workflow</T>
-                </>
-              }
-              side="left"
-            >
-              {stopping ? (
-                <Spinner aria-hidden size="xs" />
-              ) : (
-                <SquareIcon aria-hidden className="size-3 fill-current" />
+      <div className={cn("relative", THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS)}>
+        <div className={cn("group/agent", compact ? "relative flex min-w-0 flex-1" : "contents")}>
+          {header}
+          {onStop ? (
+            <div
+              className={cn(
+                LINEAGE_STOP_CLASS,
+                compact ? LINEAGE_PILL_STOP_POSITION : "right-9 top-1/2 -translate-y-1/2",
               )}
-            </SharedTooltipTrigger>
-          </div>
-        ) : null}
+            >
+              <SharedTooltipTrigger
+                render={
+                  <ThreadDetailsControl
+                    size="icon-xs"
+                    variant="ghost"
+                    part="icon"
+                    tone="destructive"
+                    aria-label={gt`Stop workflow ${{ label }}`}
+                    disabled={stopDisabled}
+                    onClick={onStop}
+                  />
+                }
+                label={
+                  <>
+                    <T>Stop entire workflow</T>
+                  </>
+                }
+                side="left"
+              >
+                {stopping ? (
+                  <Spinner aria-hidden size="xs" />
+                ) : (
+                  <SquareIcon aria-hidden className="size-3 fill-current" />
+                )}
+              </SharedTooltipTrigger>
+            </div>
+          ) : null}
+        </div>
         <span aria-hidden="true" className={THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS} />
         <ThreadDetailsControl
           size="sm"
