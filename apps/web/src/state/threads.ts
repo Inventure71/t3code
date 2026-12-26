@@ -28,6 +28,7 @@ import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Stream from "effect/Stream";
 
+import { isCustomDesktopFrontend } from "../customDesktopFrontend";
 import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
@@ -48,6 +49,7 @@ export const threadEnvironment = createThreadEnvironmentAtoms(
   connectionAtomRuntime,
   threadFamilies.snapshotAtom,
   environmentShell.commandHistoryAtom,
+  isCustomDesktopFrontend ? "agent" : "tree",
 );
 const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime);
 export const environmentThreadStateAtom = environmentThreads.stateAtom;

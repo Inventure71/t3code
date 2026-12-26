@@ -266,7 +266,11 @@ const TASK_LIST_LIVE_RUN_STATUSES = new Set<OrchestrationV2RunStatus>([
 // still running is shown as not started. A later turn can update a list an earlier run wrote;
 // lists from older servers do not name that run, so they count as live while any run is.
 export function findLatestTaskList(
-  projection: Pick<ThreadStructure, "runs" | "plans"> | null,
+  projection:
+    | (Pick<ThreadStructure, "plans"> & {
+        runs: readonly Pick<ThreadStructure["runs"][number], "id" | "ordinal" | "status">[];
+      })
+    | null,
 ): TaskListPlan | null {
   if (projection === null) return null;
   const runOrdinals = new Map<RunId | null, number>(

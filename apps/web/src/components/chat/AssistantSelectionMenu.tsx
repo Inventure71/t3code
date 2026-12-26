@@ -10,12 +10,13 @@ export function AssistantSelectionMenu({
   onBlur,
   onKeyUp,
   citeButtonRef,
+  children,
   tooLong,
   onCite,
   onAskInSideChat,
   onRead,
   dismiss,
-}: Pick<ComponentPropsWithRef<"div">, "ref" | "className" | "onBlur" | "onKeyUp"> & {
+}: Pick<ComponentPropsWithRef<"div">, "children" | "ref" | "className" | "onBlur" | "onKeyUp"> & {
   citeButtonRef?: Ref<HTMLButtonElement>;
   tooLong: boolean;
   onCite: MouseEventHandler<HTMLButtonElement> | undefined;
@@ -72,6 +73,7 @@ export function AssistantSelectionMenu({
           {gt`Ask in side chat`}
         </Button>
       ) : null}
+      {children}
       {onRead ? (
         <Button type="button" size="sm" variant="ghost" onClick={onRead}>
           <Volume2Icon aria-hidden="true" />

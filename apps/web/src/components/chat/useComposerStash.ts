@@ -2,7 +2,7 @@ import { useMessages, msg, plural, part } from "gt-react";
 
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
 import type { ChatComposerProps } from "./ChatComposer";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import type {
   ComposerContextRecord,
@@ -25,9 +25,11 @@ import { type ComposerPromptEditorHandle } from "../ComposerPromptEditorTiptap";
 import {
   MAX_STASH_ENTRIES,
   type PromptStashEntry,
+  entriesForStashScope,
   partitionStashAttachments,
   usePromptStashStore,
 } from "../../promptStashStore";
+import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { PendingUserInputProgress } from "../../pendingUserInput";
 import { type PendingUserInput } from "../../session-logic";
 import { type ReviewCommentContext } from "../../reviewCommentContext";
@@ -84,6 +86,8 @@ import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread
 import { isInsideRestingComposerControlScope } from "./composerEventScope";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { isSideChatCommandTarget, isSideChatShortcutTarget } from "./useChatShortcuts";
+import { type StashScope, useCustomFrontendPreferences } from "../../customFrontendPreferences";
+import { isCustomDesktopFrontend } from "../../customDesktopFrontend";
 import { useStableCallback } from "../../hooks/useStableCallback";
 
 const OPEN_MODAL_DIALOG_SELECTOR =
@@ -102,6 +106,8 @@ export interface QueuedMessageStashMove {
 export function useComposerStash(input: {
   readonly environmentId: EnvironmentId;
   readonly linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
+  readonly activeProjectId: ProjectId | null;
+  readonly activeGroupId?: string | undefined;
   readonly composerDraftTarget: ChatComposerProps["composerDraftTarget"];
   readonly promptRef: ChatComposerProps["promptRef"];
   readonly readAttachmentDraft: () => Pick<ComposerThreadDraftState, "images" | "files">;
@@ -145,6 +151,8 @@ export function useComposerStash(input: {
   const {
     environmentId,
     linkedEnvironments,
+    activeProjectId,
+    activeGroupId,
     composerDraftTarget,
     promptRef,
     readAttachmentDraft,
@@ -191,28 +199,131 @@ export function useComposerStash(input: {
   const setComposerDraftEnvironmentContexts = useComposerDraftStore(
     (store) => store.setEnvironmentContexts,
   );
+  const projectKey = activeProjectId
+    ? scopedProjectKey(scopeProjectRef(environmentId, activeProjectId))
+    : null;
+  const [{ stashScope: customScope }] = useCustomFrontendPreferences();
+  const scope = isCustomDesktopFrontend ? customScope : "project";
+  const groupId = isCustomDesktopFrontend ? activeGroupId : undefined;
+  const targetKey = composerTargetKey(composerDraftTarget);
   const [openMenuAnchor, setOpenMenuAnchor] = useState<{
     readonly prompt: string;
     readonly composerMenuOpen: boolean;
+    readonly projectKey: string | null;
+    readonly groupId: string | undefined;
+    readonly scope: StashScope;
+    readonly browseScope: StashScope;
+    readonly targetKey: string;
+    readonly preview?: "first" | "last";
   } | null>(null);
-  const closeStashMenu = () => setOpenMenuAnchor(null);
-  const toggleOpen = () =>
-    setOpenMenuAnchor((current) => (current === null ? { prompt, composerMenuOpen } : null));
+  const closeStashMenu = () => {
+    setOpenMenuAnchor(null);
+  };
+  const toggleOpen = (preview?: "first" | "last") => {
+    if (openMenuAnchor === null) {
+      setOpenMenuAnchor({
+        prompt,
+        composerMenuOpen,
+        projectKey,
+        groupId,
+        scope,
+        targetKey,
+        ...(preview ? { preview } : {}),
+        browseScope: preview ? "project" : scope,
+      });
+    } else {
+      closeStashMenu();
+    }
+  };
   if (openMenuAnchor !== null) {
-    if (openMenuAnchor.prompt !== prompt) {
-      setOpenMenuAnchor(null);
+    if (
+      openMenuAnchor.targetKey !== targetKey ||
+      openMenuAnchor.prompt !== prompt ||
+      (openMenuAnchor.preview &&
+        (pendingUserInputs.length > 0 || activePendingProgress !== null || editingQueuedMessage)) ||
+      openMenuAnchor.projectKey !== projectKey ||
+      openMenuAnchor.groupId !== groupId ||
+      openMenuAnchor.scope !== scope
+    ) {
+      closeStashMenu();
     } else if (openMenuAnchor.composerMenuOpen !== composerMenuOpen) {
-      setOpenMenuAnchor(composerMenuOpen ? null : { prompt, composerMenuOpen });
+      if (composerMenuOpen) closeStashMenu();
+      else setOpenMenuAnchor({ ...openMenuAnchor, composerMenuOpen });
     }
   }
   // Each stash bumps the key; the badge replays its one-shot pulse animation per key.
   const [stashPulseKey, setStashPulseKey] = useState(0);
   const stashInFlightRef = useRef<Set<string>>(new Set());
 
-  const stashQueue = usePromptStashStore((state) => state.entries);
+  const entries = usePromptStashStore((state) => state.entries);
+  const projectQueue = entriesForStashScope(entries, "project", projectKey, groupId);
+  const groupQueue =
+    groupId === undefined
+      ? projectQueue
+      : entriesForStashScope(entries, "group", projectKey, groupId);
+  const threadQueue = entriesForStashScope(entries, "thread", projectKey, groupId, targetKey);
+  const queues = { thread: threadQueue, all: entries, project: projectQueue, group: groupQueue };
+  const browseScope = openMenuAnchor?.browseScope ?? scope;
+  const stashPreview = openMenuAnchor?.preview;
+  const stashQueue = stashPreview
+    ? [
+        ...projectQueue.filter((entry) => entry.sourceThreadKey === targetKey),
+        ...projectQueue.filter((entry) => entry.sourceThreadKey !== targetKey),
+      ]
+    : queues[browseScope];
+  const onStashArrow = (event: React.KeyboardEvent<HTMLFormElement>) => {
+    if (
+      !isCustomDesktopFrontend ||
+      (event.key !== "ArrowLeft" && event.key !== "ArrowRight") ||
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.shiftKey ||
+      openMenuAnchor ||
+      composerMenuOpen ||
+      prompt ||
+      promptRef.current ||
+      !projectQueue.length ||
+      projectSelectionRequired ||
+      editingQueuedMessage ||
+      pendingUserInputs.length ||
+      activePendingProgress !== null ||
+      isRevertingCheckpoint() ||
+      composerPreviewAnnotations.length ||
+      composerReviewComments.length ||
+      composerThreadContexts.length ||
+      readTerminalContexts().length ||
+      event.target !==
+        event.currentTarget.querySelector(
+          '[data-testid="composer-editor"]:not([aria-readonly=true]):not([aria-expanded=true])',
+        )
+    )
+      return;
+    const { images, files } = readAttachmentDraft();
+    if (images.length || files.length) return;
+    event.preventDefault();
+    event.stopPropagation();
+    toggleOpen(event.key === "ArrowLeft" ? "first" : "last");
+  };
+  const stashBadgeCount = queues[scope].length;
+  const stashBadgeCounts = isCustomDesktopFrontend
+    ? {
+        thread: threadQueue.length,
+        group: groupQueue.length,
+        project: projectQueue.length,
+        all: entries.length,
+      }
+    : undefined;
   const stashEntryToQueue = usePromptStashStore((state) => state.stashEntry);
   const takeStashEntry = usePromptStashStore((state) => state.takeEntry);
   const finalizeStashEntryImages = usePromptStashStore((state) => state.finalizeEntryImages);
+  const isCurrentScope = useStableCallback(
+    (expected: typeof scope, expectedProject: string | null, expectedGroup: string | undefined) =>
+      scope === expected && projectKey === expectedProject && groupId === expectedGroup,
+  );
 
   const pulseStashBadge = () => {
     setStashPulseKey((key) => key + 1);
@@ -241,6 +352,7 @@ export function useComposerStash(input: {
 
   const currentEnvironment = useStableCallback(() => environmentId);
   const restoreStashEntry = async (menuEntry: PromptStashEntry) => {
+    if (!stashQueue.some((entry) => entry.id === menuEntry.id)) return;
     const filesToVerify = menuEntry.files ?? [];
     if (
       (menuEntry.secretEnvironmentId !== undefined &&
@@ -318,6 +430,7 @@ export function useComposerStash(input: {
     if (
       isRevertingCheckpoint() ||
       currentEnvironment() !== environmentId ||
+      !isCurrentScope(scope, projectKey, groupId) ||
       !isComposerDraftTargetOpen(composerTargetKey(composerDraftTarget)) ||
       refuseRestoreDuringQuestion(menuEntry)
     ) {
@@ -620,6 +733,7 @@ export function useComposerStash(input: {
   const restoreStashEntryStable = useStableCallback(restoreStashEntry);
 
   const deleteStashEntry = (entry: PromptStashEntry) => {
+    if (!stashQueue.some((candidate) => candidate.id === entry.id)) return;
     const { entry: removed, durable } = takeStashEntry(entry.id);
     if (!stashQueue.some((candidate) => candidate.id !== entry.id)) {
       closeStashMenu();
@@ -699,7 +813,8 @@ export function useComposerStash(input: {
     }
     if (prompt.length === 0 && images.length === 0 && files.length === 0) {
       const entries = usePromptStashStore.getState().entries;
-      const entry = entries.length === 1 ? entries[0] : undefined;
+      const visible = entriesForStashScope(entries, browseScope, projectKey, groupId, targetKey);
+      const entry = visible.length === 1 ? visible[0] : undefined;
       if (entry && !entry.pendingImageCount) {
         await restoreStashEntry(entry);
       } else {
@@ -766,6 +881,9 @@ export function useComposerStash(input: {
       // encoding are not wiped.
       const { full, written, durable } = stashEntryToQueue({
         id: entryId,
+        projectKey,
+        ...(isCustomDesktopFrontend ? { sourceThreadKey: targetKey } : {}),
+        ...(groupId === undefined ? {} : { groupId }),
         createdAt: new Date().toISOString(),
         prompt,
         ...(pastedSecretReferenceFiles(prompt).length
@@ -928,8 +1046,6 @@ export function useComposerStash(input: {
   const toggleStashMenu = () => {
     if (isComposerCollapsedMobile) {
       expandMobileComposer();
-      setOpenMenuAnchor({ prompt, composerMenuOpen });
-      return;
     }
     toggleOpen();
   };
@@ -994,6 +1110,18 @@ export function useComposerStash(input: {
 
   return {
     stashQueue,
+    stashPreview,
+    onStashArrow,
+    stashBadgeCount,
+    stashBadgeCounts,
+    stashScopePicker: stashBadgeCounts
+      ? {
+          counts: stashBadgeCounts,
+          value: browseScope,
+          onChange: (browseScope: StashScope) =>
+            setOpenMenuAnchor((current) => (current ? { ...current, browseScope } : current)),
+        }
+      : undefined,
     isStashMenuOpen: openMenuAnchor !== null,
     closeStashMenu,
     stashPulseKey,

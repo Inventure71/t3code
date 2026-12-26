@@ -261,6 +261,7 @@ export interface FakeThread {
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
+  readonly shell?: Partial<OrchestrationV2ThreadShell>;
 }
 
 /** A thread of `turns` user prompts, each answered in markdown with a list and inline code. */
@@ -337,6 +338,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     lastVisitedAt: AT,
     deletedAt: null,
     ...(thread.woke ? { snoozedAt: AT, snoozedUntil: WOKE_AT } : {}),
+    ...thread.shell,
   };
 }
 
@@ -713,6 +715,23 @@ export async function rejectPendingCommand(message: string): Promise<void> {
 /** Commands the app dispatched to the environment, oldest first. */
 export function dispatchedCommands(): ReadonlyArray<OrchestrationV2Command> {
   return dispatched;
+}
+
+/** Publishes a live shell patch without reconnecting the fixture environment. */
+export async function updateFakeThreadShell(threadId: ThreadId, shell: FakeThread["shell"]) {
+  const thread = threads.find((candidate) => candidate.id === threadId);
+  if (!thread || !shellSubscriber) throw new Error(`No live shell for ${threadId}`);
+  const updated = { ...thread, shell: { ...thread.shell, ...shell } };
+  threads = threads.map((candidate) => (candidate === thread ? updated : candidate));
+  sequence += 1;
+  await Effect.runPromise(
+    Queue.offer(shellSubscriber, {
+      kind: "thread.updated",
+      sequence,
+      location: "active",
+      thread: shellOf(updated),
+    }),
+  );
 }
 
 /** Answers one RPC method with `handler` until disposed. */

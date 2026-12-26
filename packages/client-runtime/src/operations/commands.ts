@@ -247,6 +247,7 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
 }
 
 export interface InterruptThreadTurnInput extends ThreadCommandInput {
+  readonly stopScope?: "agent" | "tree";
   readonly runId?: RunId;
   readonly subagentId?: NodeId;
   readonly turnId?: string;
@@ -1076,12 +1077,14 @@ export const interruptThreadTurn = Effect.fn("EnvironmentCommands.interruptThrea
     threadId === input.threadId ? (input.runId ?? (input.turnId as RunId | undefined)) : undefined;
   if (runId === undefined) {
     const config = yield* getInitialServerConfig();
-    if (config.environment.capabilities.threadStop === true) {
+    // An older host must reject an agent-only stop rather than silently stopping its children.
+    if (config.environment.capabilities.threadStop === true || input.stopScope === "agent") {
       // A paginated projection can omit commands still running from earlier turns.
       return yield* dispatch({
         type: "thread.stop",
         commandId: yield* allocateCommandId(input),
         threadId,
+        ...(input.stopScope === "agent" ? { stopDelegatedTasks: false } : {}),
       });
     }
   }

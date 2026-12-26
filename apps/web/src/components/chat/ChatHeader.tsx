@@ -25,6 +25,9 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import { flushSync } from "react-dom";
+import { FocusButton } from "../FocusTimer";
+import { ReadingSlot } from "./ReadingTools";
+import { isCustomDesktopFrontend } from "../../customDesktopFrontend";
 import { isTrailingDoubleClick } from "../Sidebar.logic";
 import { Badge } from "../ui/badge";
 import { MiddleTruncate } from "../ui/middle-truncate";
@@ -323,13 +326,17 @@ export const ChatHeader = memo(function ChatHeader({
       ref={breadcrumbContainerRef}
       className={cn(
         "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
+        isCustomDesktopFrontend && "@container/chat-title",
         rightPanelOpen ? "pr-10" : "pr-24",
       )}
       onContextMenu={handleHeaderContextMenu}
     >
       <WorkspaceBreadcrumb
         ariaLabel={gt`Thread breadcrumb`}
-        className="flex-1 overflow-clip [overflow-clip-margin:2px]"
+        className={cn(
+          "overflow-clip [overflow-clip-margin:2px]",
+          isCustomDesktopFrontend && !isRenamingTitle ? "flex-initial" : "flex-1",
+        )}
       >
         {activeProject ? (
           <>
@@ -486,6 +493,8 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {isCustomDesktopFrontend && <ReadingSlot />}
+      {isCustomDesktopFrontend && <FocusButton thread={activeThreadRef} />}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );

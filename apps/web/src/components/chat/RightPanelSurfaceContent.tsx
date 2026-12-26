@@ -1,3 +1,4 @@
+import { useLockdown } from "../../customFocus";
 import { useGT } from "gt-react";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { EditorId } from "@t3tools/contracts/editor";
@@ -251,7 +252,12 @@ function FilePanel(
 function SelectedSurface(props: RightPanelSurfaceContentProps) {
   const { surface, threadRef, visible, onCloseSurface } = props;
   const gt = useGT();
+  const pinned = useLockdown();
   if (surface === null) return null;
+  if (pinned && (surface.kind === "thread" || surface.kind === "linked-thread"))
+    return (
+      <div className="p-4 text-sm text-muted-foreground">{gt`Unavailable during Lockdown`}</div>
+    );
   switch (surface.kind) {
     case "preview":
       return (

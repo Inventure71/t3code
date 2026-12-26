@@ -1,3 +1,4 @@
+import { blockDuringLockdown } from "../customFocus";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { RegistryContext } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -81,6 +82,7 @@ export function createScratchProjectActions(input: {
   };
 
   const startScratchThread = async (environmentId: EnvironmentId) => {
+    if (blockDuringLockdown()) return;
     const project = await openScratchProject(environmentId);
     if (project) {
       await input

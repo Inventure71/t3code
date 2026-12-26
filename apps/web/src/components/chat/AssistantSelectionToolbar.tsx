@@ -1,3 +1,9 @@
+import {
+  type BookmarkTarget,
+  capturePromptBookmark,
+  ReadingMarks,
+  SavePassage,
+} from "./ReadingTools";
 import { useAtomValue } from "@effect/atom-react";
 import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
@@ -5,6 +11,9 @@ import {
 } from "@t3tools/contracts/assistantCitations";
 import { MessageId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { useGT } from "gt-react";
+import { openCorrections } from "../../markdown/useGlossCorrections";
+import { HighlighterIcon } from "lucide-react";
 import {
   type MouseEvent,
   use,
@@ -32,6 +41,7 @@ import {
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { AssistantSelectionMenu } from "./AssistantSelectionMenu";
+import { Button } from "../ui/button";
 import { usePortalContainer } from "../ui/portal-container";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
 
@@ -58,19 +68,23 @@ export function AssistantSelectionToolbar({
   };
 }) {
   const [selection, setSelection] = useState<{
-    citation: AssistantCitation;
+    target: BookmarkTarget;
     placement: Pick<
       Parameters<typeof resolveSelectionToolbarPosition>[0],
       "bounds" | "selection" | "anchorLeft" | "release"
     >;
     sourceAnchor: AssistantCitationSourceAnchor;
+    glossRoot: HTMLElement | null;
+    glossRevision: string | undefined;
   } | null>(null);
+  const canBookmark = use(ReadingMarks) !== null;
   const toolbarRef = useRef<HTMLDivElement>(null);
   const citeButtonRef = useRef<HTMLButtonElement>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
   const backgroundThread = use(BackgroundThreadContext);
   const hiddenThread = use(HiddenThreadContext);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const gt = useGT();
   const view = useOwnerWindow();
   const portalContainer = usePortalContainer();
   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
@@ -141,9 +155,10 @@ export function AssistantSelectionToolbar({
     const clear = () => setSelection(null);
     const update = (release: SelectionPoint | null) => {
       const nativeSelection = view.getSelection();
-      const captured = captureAssistantTextSelection(viewport, nativeSelection);
-      const messageId = captured?.source.dataset.assistantCitationSource;
-      if (!captured || !messageId) {
+      const captured =
+        captureAssistantTextSelection(viewport, nativeSelection) ??
+        (canBookmark ? capturePromptBookmark(viewport, nativeSelection) : null);
+      if (!captured) {
         clear();
         return;
       }
@@ -180,14 +195,26 @@ export function AssistantSelectionToolbar({
         clear();
         return;
       }
-      setSelection({
-        sourceAnchor: { source: captured.source, range: captured.range, viewport },
-        citation: {
+      let target: BookmarkTarget;
+      if ("target" in captured) {
+        target = captured.target;
+      } else {
+        const messageId = captured.source.dataset.assistantCitationSource;
+        if (!messageId) return clear();
+        const citation: AssistantCitation = {
           version: 1,
           ...threadRef,
           messageId: MessageId.make(messageId),
           ...captured.selector,
-        },
+        };
+        target = { messageId: citation.messageId, text: citation.text, citation };
+      }
+      const glossRoot = captured.source.querySelector<HTMLElement>("[data-gloss-reply]");
+      setSelection({
+        glossRoot,
+        glossRevision: glossRoot?.dataset.glossRevision,
+        sourceAnchor: { source: captured.source, range: captured.range, viewport },
+        target,
         placement: {
           bounds: viewportRect,
           selection: rect,
@@ -215,10 +242,11 @@ export function AssistantSelectionToolbar({
       actions.dispose();
       actionsRef.current = null;
     };
-  }, [hiddenThread, threadRef, view, viewport]);
+  }, [canBookmark, hiddenThread, threadRef, view, viewport]);
 
   if (!selection) return null;
-  const tooLong = selection.citation.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH;
+  const { citation, messageId } = selection.target;
+  const tooLong = selection.target.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH;
   const dismiss = () => {
     actionsRef.current?.cancel();
     setSelection(null);
@@ -236,35 +264,59 @@ export function AssistantSelectionToolbar({
         clickedAt: { x: event.clientX - source.left, y: event.clientY - source.top },
       };
     }
-    if (tooLong || !onCite?.(selection.citation, sourceAnchor)) return false;
+    if (!citation || tooLong || !onCite?.(citation, sourceAnchor)) return false;
     view.getSelection()?.removeAllRanges();
     dismiss();
     return true;
   };
   const askInSideChat = () => {
-    if (tooLong || !onAskInSideChat?.(selection.citation)) return;
+    if (!citation || tooLong || !onAskInSideChat?.(citation)) return;
     view.getSelection()?.removeAllRanges();
     dismiss();
   };
-  const { messageId } = selection.citation;
-  const readable = readFromHere?.canRead(messageId) === true;
+  const readable = citation && readFromHere?.canRead(messageId) === true;
   const read = () => {
     const { range } = selection.sourceAnchor;
     readFromHere?.read(messageId, range.startContainer, range.startOffset);
     view.getSelection()?.removeAllRanges();
     dismiss();
   };
-  if (!onCite && !onAskInSideChat && !readable) return null;
+  if (!canBookmark && !onCite && !onAskInSideChat && !readable && !selection.glossRoot) return null;
   return createPortal(
     <AssistantSelectionMenu
       ref={toolbarRef}
       citeButtonRef={citeButtonRef}
       tooLong={tooLong}
-      onCite={onCite && cite}
-      onAskInSideChat={onAskInSideChat && askInSideChat}
+      onCite={citation && onCite && cite}
+      onAskInSideChat={citation && onAskInSideChat && askInSideChat}
       onRead={readable ? read : undefined}
       dismiss={dismiss}
-    />,
+    >
+      {canBookmark && (
+        <SavePassage
+          target={selection.target}
+          dismiss={() => {
+            view.getSelection()?.removeAllRanges();
+            dismiss();
+          }}
+        />
+      )}
+      {selection.glossRoot && (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            if (selection.glossRoot?.dataset.glossRevision === selection.glossRevision)
+              openCorrections(selection.glossRoot, selection.sourceAnchor.range);
+            dismiss();
+          }}
+        >
+          <HighlighterIcon aria-hidden="true" />
+          {gt`Correct highlights`}
+        </Button>
+      )}
+    </AssistantSelectionMenu>,
     portalContainer ?? document.body,
   );
 }

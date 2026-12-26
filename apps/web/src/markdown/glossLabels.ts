@@ -1,0 +1,21 @@
+import { msg } from "gt-react";
+export const labels = {
+  person: msg("People"),
+  date: msg("Dates"),
+  place: msg("Places"),
+  org_product: msg("Organizations and products"),
+  term: msg("Terms"),
+  amount: msg("Amounts"),
+  symbol: msg("Symbols"),
+  good: msg("Positive outcomes"),
+  bad: msg("Negative outcomes"),
+  unsure: msg("Uncertain outcomes"),
+  subject: msg("Subjects"),
+  verb: msg("Verbs"),
+  object: msg("Objects"),
+  complement: msg("Complements"),
+  key: msg("Key points"),
+  supporting: msg("Supporting points"),
+  aside: msg("Asides"),
+  cancelled: msg("Cancelled text"),
+};

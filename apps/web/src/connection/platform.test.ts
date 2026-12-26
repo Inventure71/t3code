@@ -30,6 +30,29 @@ import {
   secondaryRegistrationsToRetainAfterTopologyRead,
 } from "./platform.ts";
 import { APP_VERSION } from "../branding.ts";
+import { desktopFeatures } from "../customDesktopFrontend";
+
+it("keeps the custom UI on trusted desktops and local Gloss on private Mac builds", () => {
+  for (const platform of ["darwin", "win32", "linux"]) {
+    const bridge = { getClientPlatform: () => platform, isCustomFrontend: () => true };
+    expect(desktopFeatures("t3code://app", bridge, false)).toEqual({
+      custom: true,
+      gloss: platform === "darwin",
+    });
+    expect(desktopFeatures("t3code://app", bridge, true)).toEqual({ custom: true, gloss: false });
+    expect(desktopFeatures("https://example.org", bridge, false)).toEqual({
+      custom: false,
+      gloss: false,
+    });
+    expect(
+      desktopFeatures("t3code://app", { ...bridge, isCustomFrontend: () => false }, false),
+    ).toEqual({ custom: false, gloss: false });
+  }
+  expect(desktopFeatures("t3code://app", undefined, false)).toEqual({
+    custom: false,
+    gloss: false,
+  });
+});
 
 const TARGET: DesktopSshEnvironmentTarget = {
   alias: "devbox",

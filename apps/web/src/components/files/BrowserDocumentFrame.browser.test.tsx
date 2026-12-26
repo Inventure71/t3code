@@ -13,9 +13,11 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { OwnerWindowContext } from "~/lib/ownerWindow";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
+import { applyThemeBackground } from "~/themeBackground";
 
 import { HtmlRenderDialog } from "../chat/HtmlRenderDialog";
+import { HtmlRenderFrame } from "../chat/HtmlRenderFrame";
 import { BrowserDocumentFrame, HtmlRenderDocument } from "./BrowserDocumentFrame";
 import { PreviewPositionKey } from "./previewPosition";
 
@@ -41,6 +43,19 @@ vi.mock(import("~/state/server"), async (original) => {
   ]);
   return { ...actual, primaryServerKeybindingsAtom: Atom.make(keybindings) };
 });
+
+const previewAsset = vi.hoisted(() => ({ url: "" }));
+vi.mock(import("~/customDesktopFrontend"), () => ({
+  isCustomDesktopFrontend: true,
+  desktopCapabilities: { custom: true, gloss: true },
+}));
+vi.mock(import("~/assets/longLivedAssetUrls"), () => ({
+  useLongLivedAssetUrl: () => ({
+    _tag: "Success" as const,
+    url: previewAsset.url,
+    expiresAt: Infinity,
+  }),
+}));
 
 const sizeChanged = (height: number) => ({
   jsonrpc: "2.0",
@@ -172,6 +187,68 @@ describe("HtmlRenderDocument", () => {
 
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  });
+
+  it("tints inline preview paper without fading authored content or reloading the frame", async () => {
+    const html = injectHtmlRenderBootstrap(`<!doctype html><html><body>
+      <button style="background:rgb(18, 60, 33)">Preview control</button>
+      <script>
+        addEventListener("message", function(event) {
+          if (event.data?.type !== "read-preview-colors") return;
+          parent.postMessage({
+            type: "preview-colors",
+            paper: getComputedStyle(document.documentElement).backgroundColor,
+            control: getComputedStyle(document.querySelector("button")).backgroundColor,
+          }, "*");
+        });
+        parent.postMessage("Preview colors ready", "*");
+      </script>
+    </body></html>`);
+    const reported = vi.fn();
+    const listener = new AbortController();
+    using _listener = { [Symbol.dispose]: () => listener.abort() };
+    window.addEventListener("message", (event) => reported(event.data), {
+      signal: listener.signal,
+    });
+
+    // The preview adds a selection query, which would invalidate a blob URL.
+    previewAsset.url = `data:text/html,${encodeURIComponent(html)}`;
+    applyThemeBackground("ripple-live");
+    using _theme = { [Symbol.dispose]: () => applyThemeBackground(undefined) };
+    await using screen = await render(
+      <HtmlRenderFrame
+        environmentId={EnvironmentId.make("local")}
+        htmlRender={{ attachmentId: "colors", title: "Colors", height: 300 }}
+        threadRef={undefined}
+      />,
+    );
+    await vi.waitFor(() => expect(reported).toHaveBeenCalledWith("Preview colors ready"));
+    const frame = screen.getByTitle("Colors").element() as HTMLIFrameElement;
+    const surface = frame.closest("[data-ripple-preview]")!;
+    expect(getComputedStyle(surface).borderTopLeftRadius).toBe("16px");
+    expect(getComputedStyle(surface).overflow).toBe("hidden");
+    expect(frame.sandbox.contains("allow-same-origin")).toBe(false);
+    const readColors = () => frame.contentWindow?.postMessage({ type: "read-preview-colors" }, "*");
+
+    readColors();
+    await vi.waitFor(() =>
+      expect(reported).toHaveBeenCalledWith({
+        type: "preview-colors",
+        paper: expect.stringMatching(/\/ 0\.86\)/),
+        control: "rgb(18, 60, 33)",
+      }),
+    );
+    await act(() => applyThemeBackground(undefined));
+    readColors();
+    await vi.waitFor(() =>
+      expect(reported).toHaveBeenCalledWith({
+        type: "preview-colors",
+        paper: expect.stringMatching(/^rgb\(/),
+        control: "rgb(18, 60, 33)",
+      }),
+    );
+    expect(screen.getByTitle("Colors").element()).toBe(frame);
+    expect(reported.mock.calls.filter(([data]) => data === "Preview colors ready")).toHaveLength(1);
   });
 
   it("reports the rounded-up height at each frame width and ignores other windows", async () => {

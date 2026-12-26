@@ -1,5 +1,6 @@
 import { useGT } from "gt-react";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
+import { isCustomDesktopFrontend } from "../../customDesktopFrontend";
 import {
   useLayoutEffect,
   useState,
@@ -83,6 +84,7 @@ export function ThreadDetailsCard({
   const [measurements, setMeasurements] = useState({
     key: measurementKey,
     heights: { full: 0, compact: 0 },
+    fittedHeight: undefined as number | undefined,
   });
   const contentHeights =
     measurements.key === measurementKey ? measurements.heights : { full: 0, compact: 0 };
@@ -109,9 +111,9 @@ export function ThreadDetailsCard({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the card's DOM height via ResizeObserver and reports it to the canvas
   useLayoutEffect(() => {
     const element = contentElement;
-    if (!element || density === "essential") return;
+    if (!element || (density === "essential" && !isCustomDesktopFrontend)) return;
+    const frame = element.closest<HTMLElement>("[data-thread-details-card]");
     const measure = () => {
-      const frame = element.closest<HTMLElement>("[data-thread-details-card]");
       const next = element.offsetHeight + (frame ? frame.offsetHeight - frame.clientHeight : 0);
       // PR and issue lists, servers, repositories, tasks, lineage, side chats and automations scroll as they grow.
       // Counting them toward density would hide the section and workspace controls when the user asks to see more.
@@ -125,10 +127,25 @@ export function ThreadDetailsCard({
           (density === "compact" ? compactRetainedWorkspaceHeight(element) : 0),
       );
       setMeasurements((current) => {
-        const heights = current.key === measurementKey ? current.heights : { full: 0, compact: 0 };
-        return current.key === measurementKey && heights[density] === fittingHeight
+        const previous = current.key === measurementKey ? current.heights : { full: 0, compact: 0 };
+        const heights =
+          density === "essential" || previous[density] === fittingHeight
+            ? previous
+            : { ...previous, [density]: fittingHeight };
+        // The scroll content measures at its intrinsic height. Publish its height
+        // only after it fits, so a first render or late section cannot stretch the frame
+        // while the card tries a denser layout.
+        const fittedHeight =
+          isCustomDesktopFrontend &&
+          next > 0 &&
+          resolveThreadDetailsCardDensity(height, heights) === density
+            ? next
+            : current.fittedHeight;
+        return current.key === measurementKey &&
+          current.heights === heights &&
+          current.fittedHeight === fittedHeight
           ? current
-          : { key: measurementKey, heights: { ...heights, [density]: fittingHeight } };
+          : { key: measurementKey, heights, fittedHeight };
       });
       // Only the laid-out DOM knows the full card height, and the canvas keeps preview
       // frames clear of it, so it is reported from this measure effect.
@@ -146,6 +163,7 @@ export function ThreadDetailsCard({
     contentElement,
     density,
     measurementKey,
+    height,
     cardWidth,
     measureDetailsCard,
     environmentId,
@@ -158,7 +176,10 @@ export function ThreadDetailsCard({
         mode === "popover" &&
           "max-h-[min(calc(100dvh-6.5rem),calc(var(--available-height,100dvh)-1rem))]",
       )}
-      style={placement ? { maxHeight: height } : undefined}
+      style={{
+        maxHeight: placement ? height : undefined,
+        height: measurements.fittedHeight,
+      }}
       onContextMenu={onContextMenu}
       data-thread-details-card
     >

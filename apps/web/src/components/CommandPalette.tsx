@@ -1,3 +1,8 @@
+import { openAgentMap } from "./agentMapStore";
+import { FocusIcon, ListChecksIcon, WaypointsIcon } from "lucide-react";
+import { toggleFocus, nextAttention } from "../customFocus";
+import { isCustomDesktopFrontend } from "../customDesktopFrontend";
+import { DeviceBadge } from "./DeviceBadge";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
@@ -51,7 +56,7 @@ import {
   AuthFilesystemReadScope,
 } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { FilesystemBrowseResult } from "@t3tools/contracts/filesystem";
 import { type DesktopWslState, PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts/ipc";
 import type { Project } from "@t3tools/contracts/project";
@@ -132,7 +137,9 @@ import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesys
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
+import { readThreadShell } from "../state/entities";
 import { threadEnvironment } from "../state/threads";
+import { rememberGroupVisit } from "./sidebar/groupSmartPreferences";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -1016,6 +1023,16 @@ function OpenCommandPaletteDialog(props: {
     [browseNavigation],
   );
 
+  const openThreadFromPalette = async (ref: ScopedThreadRef) => {
+    const target = {
+      to: "/$environmentId/$threadId" as const,
+      params: buildThreadRouteParams(ref),
+    };
+    await navigate(target);
+    if (router.state.location.pathname === router.buildLocation(target).pathname)
+      rememberGroupVisit(readThreadShell(ref));
+  };
+
   const openProjectFromSearch = async (project: (typeof projects)[number]) => {
     const group = projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
     const groupedProjectKeys = group
@@ -1045,10 +1062,7 @@ function OpenCommandPaletteDialog(props: {
           clientSettings.sidebarThreadSortOrder,
         );
     if (latestThread) {
-      await navigate({
-        to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(scopeThreadRef(latestThread.environmentId, latestThread.id)),
-      });
+      await openThreadFromPalette(scopeThreadRef(latestThread.environmentId, latestThread.id));
       return;
     }
 
@@ -1119,6 +1133,7 @@ function OpenCommandPaletteDialog(props: {
   } = useCommandPaletteThreadItems({
     activeThread: activeThread ?? null,
     threadSearchQuery,
+    openThread: openThreadFromPalette,
     hasInteractedWithResults:
       threadSearchQuery.length > 0 && interactedSearchQuery === threadSearchQuery,
   });
@@ -1414,14 +1429,27 @@ function OpenCommandPaletteDialog(props: {
     kind: "action",
     value,
     searchTerms: [option.label, option.environmentId, option.isPrimary ? "this device" : ""],
-    title: option.label,
+    title: isCustomDesktopFrontend ? (
+      <DeviceBadge
+        environmentId={option.environmentId}
+        fallbackLabel={option.label}
+        fallbackMachine={option.machine}
+        expanded
+        iconClassName={ITEM_ICON_CLASS}
+      />
+    ) : (
+      option.label
+    ),
+    ...(isCustomDesktopFrontend ? { searchTitle: option.label } : {}),
     description: option.isConnected
       ? option.isPrimary
         ? gt`This device`
         : option.environmentId
       : option.status,
     disabled: !option.isConnected,
-    icon: <EnvironmentMachineIcon kind={option.machine} className={ITEM_ICON_CLASS} />,
+    icon: isCustomDesktopFrontend ? undefined : (
+      <EnvironmentMachineIcon kind={option.machine} className={ITEM_ICON_CLASS} />
+    ),
     pin: {
       name: option.label,
       pinned: option.pinned === true,
@@ -2086,6 +2114,32 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  if (isCustomDesktopFrontend) {
+    actionItems.push({
+      kind: "action",
+      value: "action:custom-agent-map",
+      title: gt`Agent map`,
+      searchTerms: ["lineage", "workers", "subagents", "graph"],
+      icon: <WaypointsIcon className={ITEM_ICON_CLASS} />,
+      run: async () => openAgentMap(),
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:custom-focus",
+      title: gt`Toggle Focus mode`,
+      searchTerms: ["focus", "reading"],
+      icon: <FocusIcon className={ITEM_ICON_CLASS} />,
+      run: async () => toggleFocus(),
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:custom-attention",
+      title: gt`Next thread that needs you`,
+      searchTerms: ["urgent", "approval", "input"],
+      icon: <ListChecksIcon className={ITEM_ICON_CLASS} />,
+      run: async () => nextAttention(),
+    });
+  }
   actionItems.push({
     kind: "action",
     value: "action:settings",
@@ -2216,12 +2270,8 @@ function OpenCommandPaletteDialog(props: {
                 ),
                 query: linkedThreadSearch.query,
                 icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
-                runThread: async (thread) => {
-                  await navigate({
-                    to: "/$environmentId/$threadId",
-                    params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
-                  });
-                },
+                runThread: (thread) =>
+                  openThreadFromPalette(scopeThreadRef(thread.environmentId, thread.id)),
               },
               messages,
             )
@@ -2404,12 +2454,7 @@ function OpenCommandPaletteDialog(props: {
         clientSettings.sidebarThreadSortOrder,
       );
       if (latestThread && latestThread.settledOverride !== "settled") {
-        await navigate({
-          to: "/$environmentId/$threadId",
-          params: buildThreadRouteParams(
-            scopeThreadRef(latestThread.environmentId, latestThread.id),
-          ),
-        });
+        await openThreadFromPalette(scopeThreadRef(latestThread.environmentId, latestThread.id));
       } else {
         const navigationResult = await settlePromise(() =>
           openProjectNewThread(scopeProjectRef(existing.environmentId, existing.id)),

@@ -1,5 +1,9 @@
+import { SignalDots } from "./ReadingTools";
+import type { TurnSignals } from "./timelineSignals";
 import { resolveTimelineMinimapPreview, type TimelineMinimapItem } from "./timelineMinimapItems";
 import {
+  Fragment,
+  useId,
   useImperativeHandle,
   useRef,
   useState,
@@ -50,6 +54,7 @@ export function TimelineMinimap({
   scrollNode,
   hasPersistentGutter,
   hitStrip: { left: hitStripLeft, width: hitStripWidth },
+  signals,
   items,
   stripMap,
   onSelect,
@@ -62,18 +67,21 @@ export function TimelineMinimap({
     setAtEnd(atEnd: boolean): void;
     step(direction: "previous" | "next"): boolean;
   }>;
+  signals?: ReadonlyMap<string, TurnSignals> | undefined;
   items: ReadonlyArray<TimelineMinimapItem>;
   stripMap: Map<string, HTMLSpanElement>;
   onSelect: (item: TimelineMinimapItem) => void;
 }) {
   const gt = useGT();
-  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const setActiveIndex = (index: number | null) =>
+    setActiveId(index === null ? null : (items[index]?.id ?? null));
   // Owned here, not by the timeline, so scroll and streaming re-render only the minimap.
   const [currentIndex, setCurrentIndex] = useState<number | null>(null);
   const [atEnd, setAtEnd] = useState(false);
 
   const [railHeight, setRailHeight] = useState(0);
-  const railRef = (node: HTMLDivElement | null) => {
+  const railRef = (node: HTMLSpanElement | null) => {
     if (!node) return;
     setRailHeight(node.getBoundingClientRect().height);
     return observeResize(node, ([entry]) => {
@@ -102,11 +110,14 @@ export function TimelineMinimap({
     };
   };
 
-  const resolvedActiveIndex =
-    activeIndex !== null && activeIndex < items.length ? activeIndex : null;
+  // Paging older turns prepends rows while the rail can still have keyboard focus.
+  const activeIndex = activeId === null ? -1 : items.findIndex((item) => item.id === activeId);
+  const resolvedActiveIndex = activeIndex < 0 ? null : activeIndex;
   const activeItem = resolveTimelineMinimapPreview(
     resolvedActiveIndex === null ? null : (items[resolvedActiveIndex] ?? null),
   );
+  const descriptionId = useId();
+  const activeSignals = activeItem ? signals?.get(activeItem.id) : undefined;
   const navigationInteractive =
     resolveTimelineMinimapNavigationInteractive(hitStripWidth) && !passThrough;
   const activeTopPercent =
@@ -164,10 +175,8 @@ export function TimelineMinimap({
   };
 
   const moveActiveIndex = (delta: number) => {
-    setActiveIndex((current) => {
-      const base = current ?? resolvedCurrentIndex ?? 0;
-      return Math.max(0, Math.min(items.length - 1, base + delta));
-    });
+    const base = resolvedActiveIndex ?? resolvedCurrentIndex ?? 0;
+    setActiveIndex(Math.max(0, Math.min(items.length - 1, base + delta)));
   };
 
   if (items.length < TIMELINE_MINIMAP_MIN_ITEMS) {
@@ -211,6 +220,9 @@ export function TimelineMinimap({
             width: hitStripWidth,
           }}
         >
+          {/* The lane observer sets the hit strip width. Measure height independently so
+              changing that width doesn't schedule the rail observer again in the same frame. */}
+          <span ref={railRef} aria-hidden className="pointer-events-none absolute inset-y-0 w-px" />
           <TimelineMinimapNavigationButton
             direction="previous"
             disabled={previousItem === null}
@@ -221,6 +233,7 @@ export function TimelineMinimap({
             }}
           />
           <button
+            aria-describedby={activeSignals?.dots.size ? descriptionId : undefined}
             aria-label={gt`Jump to message: ${{ text: activeItem?.userText ?? gt`User message` }}`}
             className="absolute inset-y-0 left-0 w-full cursor-pointer bg-transparent before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] focus-visible:outline-none"
             onBlur={() => {
@@ -240,7 +253,7 @@ export function TimelineMinimap({
             }}
             onFocus={(event) => {
               railControl.onFocus(event);
-              setActiveIndex((current) => current ?? resolvedCurrentIndex ?? 0);
+              setActiveIndex(resolvedActiveIndex ?? resolvedCurrentIndex ?? 0);
             }}
             // Capture so Escape dismisses the preview before embedded side-chat bubble listeners.
             onKeyDownCapture={(event) => {
@@ -334,6 +347,13 @@ export function TimelineMinimap({
             />
           ))}
           {marks.map((markItems, index) => {
+            const dots = !signals?.size
+              ? undefined
+              : markItems.length === 1
+                ? signals.get(markItems[0]!.id)?.dots
+                : new Set(
+                    markItems.flatMap((item) => Array.from(signals.get(item.id)?.dots ?? [])),
+                  );
             const top = `${resolveTimelineMinimapTopPercent(index, markCount)}%`;
             const activeDistance =
               activeMarkIndex === null ? null : Math.abs(index - activeMarkIndex);
@@ -342,33 +362,43 @@ export function TimelineMinimap({
               // fisheye animate constantly (every scroll tick and streaming
               // update flips a band of strips), so the strip animates only
               // transform and opacity.
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "pointer-events-none absolute left-0 h-0.5 w-6 origin-left -translate-y-1/2 rounded-full transition-transform duration-150 after:absolute after:inset-0 after:rounded-full after:bg-foreground/55 after:opacity-0 after:transition-opacity after:duration-150 data-[in-view=true]:after:opacity-100",
-                  activeDistance === 0 ? "bg-muted-foreground/60" : "bg-muted-foreground/25",
-                  activeDistance === 0
-                    ? "scale-x-100"
-                    : activeDistance === 1
-                      ? "scale-x-[0.667]"
-                      : activeDistance === 2
-                        ? "scale-x-[0.417]"
-                        : "scale-x-[0.333]",
-                )}
-                data-in-view="false"
-                data-minimap-strip
-                key={markItems[0]?.id ?? index}
-                ref={(node) => {
-                  if (!node) return;
-                  for (const item of markItems) stripMap.set(item.id, node);
-                  return () => {
-                    for (const item of markItems) {
-                      if (stripMap.get(item.id) === node) stripMap.delete(item.id);
-                    }
-                  };
-                }}
-                style={{ top }}
-              />
+              <Fragment key={markItems[0]?.id ?? index}>
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "pointer-events-none absolute left-0 h-0.5 w-6 origin-left -translate-y-1/2 rounded-full transition-transform duration-150 after:absolute after:inset-0 after:rounded-full after:bg-foreground/55 after:opacity-0 after:transition-opacity after:duration-150 data-[in-view=true]:after:opacity-100",
+                    activeDistance === 0 ? "bg-muted-foreground/60" : "bg-muted-foreground/25",
+                    activeDistance === 0
+                      ? "scale-x-100"
+                      : activeDistance === 1
+                        ? "scale-x-[0.667]"
+                        : activeDistance === 2
+                          ? "scale-x-[0.417]"
+                          : "scale-x-[0.333]",
+                  )}
+                  data-in-view="false"
+                  data-minimap-strip
+                  ref={(node) => {
+                    if (!node) return;
+                    for (const item of markItems) stripMap.set(item.id, node);
+                    return () => {
+                      for (const item of markItems) {
+                        if (stripMap.get(item.id) === node) stripMap.delete(item.id);
+                      }
+                    };
+                  }}
+                  style={{ top }}
+                />
+                {dots && dots.size > 0 ? (
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute left-2.5"
+                    style={{ top }}
+                  >
+                    <SignalDots signals={dots} />
+                  </span>
+                ) : null}
+              </Fragment>
             );
           })}
           {activeItem ? (
@@ -384,6 +414,15 @@ export function TimelineMinimap({
                 >
                   {activeItem.userText ?? <T>User message</T>}
                 </span>
+                {activeSignals && activeSignals.dots.size > 0 && (
+                  <span id={descriptionId}>
+                    <SignalDots
+                      signals={activeSignals.dots}
+                      labels
+                      failure={activeSignals.failure}
+                    />
+                  </span>
+                )}
                 {activeItem.assistantText ? (
                   <span
                     dir="auto"

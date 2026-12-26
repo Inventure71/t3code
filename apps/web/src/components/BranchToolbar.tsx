@@ -11,6 +11,8 @@ import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-action
 import { readLocalApi } from "../localApi";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { ComposerContextLabel } from "./ComposerContextLabel";
+import { isCustomDesktopFrontend } from "../customDesktopFrontend";
+import { DeviceBadge, useDeviceBadgePresentation } from "./DeviceBadge";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { type M, msg, T, useGT, useMessages } from "gt-react";
@@ -270,6 +272,10 @@ const RunContextSelector = memo(function RunContextSelector({
   );
   const activeEnvironment =
     availableEnvironments?.find((env) => env.environmentId === environmentId) ?? null;
+  const { label: fullEnvironmentLabel } = useDeviceBadgePresentation(
+    environmentId,
+    activeEnvironment?.label,
+  );
   // A folder no worktree can come from runs threads in place, whatever mode was requested.
   const forceNewWorktree = offersWorkspaceModes && requestedForceNewWorktree;
   const effectiveEnvMode = offersWorkspaceModes ? requestedEnvMode : "local";
@@ -294,7 +300,11 @@ const RunContextSelector = memo(function RunContextSelector({
     envLocked || (mode === "machine" ? !showMachineMenu : envModeLocked || !showWorkspaceMenu);
   const showEnvironmentIndicator = mode === "machine" || (mode === "toolbar" && showToolbarMachine);
   const machineLabel = autoEnvironmentLabel ?? activeEnvironment?.label ?? gt`Run on`;
-  const context = showEnvironmentIndicator ? machineLabel : workspaceLabel;
+  const context = showEnvironmentIndicator
+    ? (autoEnvironmentLabel ??
+      (isCustomDesktopFrontend ? fullEnvironmentLabel : undefined) ??
+      machineLabel)
+    : workspaceLabel;
   const panelLabel = isPanel ? gt`Run context: ${{ context }}` : undefined;
   const workspacePath =
     forceNewWorktree || (effectiveEnvMode === "worktree" && !activeWorktreePath)
@@ -354,21 +364,39 @@ const RunContextSelector = memo(function RunContextSelector({
     </SharedTooltipTrigger>
   );
   const icon = showEnvironmentIndicator ? environmentIcon : workspaceIcon;
-  const triggerContent = (
-    <>
-      {icon}
-      <ComposerContextLabel displayMode={isPanel ? "panel" : "toolbar"}>
-        {showEnvironmentIndicator ? (
-          <span dir={textDirection(machineLabel)}>{machineLabel}</span>
-        ) : mode === "toolbar" ? (
-          (autoEnvironmentLabel ?? workspaceLabel)
-        ) : (
-          workspaceLabel
-        )}
-      </ComposerContextLabel>
-      {mode === "machine" && !offersWorkspaceModes ? workspaceIcon : null}
-    </>
-  );
+  const triggerContent =
+    isCustomDesktopFrontend && showEnvironmentIndicator && !autoEnvironmentLabel ? (
+      <>
+        <DeviceBadge
+          environmentId={environmentId}
+          fallbackLabel={fullEnvironmentLabel ?? gt`Run on`}
+          fallbackMachine={activeEnvironment?.machine}
+          expanded={isPanel}
+          className={isPanel ? "flex-1 gap-1.5" : "gap-1.5"}
+          iconClassName={isPanel ? "-mx-px size-4.5" : "size-3"}
+          renderLabel={(children) => (
+            <ComposerContextLabel displayMode={isPanel ? "panel" : "toolbar"}>
+              {children}
+            </ComposerContextLabel>
+          )}
+        />
+        {mode === "machine" && !offersWorkspaceModes ? workspaceIcon : null}
+      </>
+    ) : (
+      <>
+        {icon}
+        <ComposerContextLabel displayMode={isPanel ? "panel" : "toolbar"}>
+          {showEnvironmentIndicator ? (
+            <span dir={textDirection(machineLabel)}>{machineLabel}</span>
+          ) : mode === "toolbar" ? (
+            (autoEnvironmentLabel ?? workspaceLabel)
+          ) : (
+            workspaceLabel
+          )}
+        </ComposerContextLabel>
+        {mode === "machine" && !offersWorkspaceModes ? workspaceIcon : null}
+      </>
+    );
 
   if (isLocked) {
     return (
@@ -479,10 +507,29 @@ const RunContextSelector = memo(function RunContextSelector({
                         closeOnClick
                       >
                         <span className="flex w-full min-w-0 items-center gap-1.5">
-                          <EnvironmentMachineIcon kind={env.machine} className="size-3 shrink-0" />
-                          <span className="min-w-0 flex-1 truncate" dir={textDirection(env.label)}>
-                            {env.label}
-                          </span>
+                          {isCustomDesktopFrontend ? (
+                            <DeviceBadge
+                              environmentId={env.environmentId}
+                              fallbackLabel={env.label}
+                              fallbackMachine={env.machine}
+                              expanded
+                              className="flex-1"
+                              iconClassName="size-3"
+                            />
+                          ) : (
+                            <>
+                              <EnvironmentMachineIcon
+                                kind={env.machine}
+                                className="size-3 shrink-0"
+                              />
+                              <span
+                                className="min-w-0 flex-1 truncate"
+                                dir={textDirection(env.label)}
+                              >
+                                {env.label}
+                              </span>
+                            </>
+                          )}
                           <ProjectPinButton
                             name={env.label}
                             pinned={env.pinned === true}
@@ -511,12 +558,22 @@ const RunContextSelector = memo(function RunContextSelector({
                         key={target.environmentId}
                         onClick={() => onAddToMachine(target.environmentId)}
                       >
-                        <span className="flex min-w-0 items-center gap-1.5">
-                          <EnvironmentMachineIcon kind={target.machine} className="size-3" />
-                          <span className="min-w-0 truncate" dir={textDirection(target.label)}>
-                            {target.label}
+                        {isCustomDesktopFrontend ? (
+                          <DeviceBadge
+                            environmentId={target.environmentId}
+                            fallbackLabel={target.label}
+                            fallbackMachine={target.machine}
+                            expanded
+                            iconClassName="size-3"
+                          />
+                        ) : (
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <EnvironmentMachineIcon kind={target.machine} className="size-3" />
+                            <span className="min-w-0 truncate" dir={textDirection(target.label)}>
+                              {target.label}
+                            </span>
                           </span>
-                        </span>
+                        )}
                       </MenuItem>
                     ))}
                   </MenuSubPopup>

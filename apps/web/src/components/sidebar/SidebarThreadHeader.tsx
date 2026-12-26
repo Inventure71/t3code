@@ -1,5 +1,9 @@
+import { useLockdown } from "../../customFocus";
+import { LockdownHeader } from "../LockdownGuard";
 import { useGT } from "gt-react";
-import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { isCustomDesktopFrontend } from "../../customDesktopFrontend";
+import { openAgentMap } from "../agentMapStore";
+import { WaypointsIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -58,6 +62,8 @@ export function SidebarThreadHeader({
   onClearSearch,
 }: SidebarThreadHeaderProps) {
   const gt = useGT();
+  const pinned = useLockdown();
+  if (pinned) return <LockdownHeader target={pinned} />;
   const newThreadLabel = newThreadShortcutLabel
     ? gt`New thread (${{ shortcut: newThreadShortcutLabel }})`
     : gt`New thread`;
@@ -93,6 +99,11 @@ export function SidebarThreadHeader({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center">
+        {isCustomDesktopFrontend && (
+          <SidebarHeaderIconButton label={gt`Agent map`} onClick={openAgentMap}>
+            <WaypointsIcon />
+          </SidebarHeaderIconButton>
+        )}
         {hasProjects ? projectScope : null}
         <SidebarHeaderIconButton
           label={gt`New thread`}

@@ -52,7 +52,7 @@ export function TimelineSystemDivider(props: {
   );
 
   return (
-    <div className="py-1">
+    <div data-timeline-divider className="py-1">
       {props.onAction ? (
         <SharedTooltipTrigger
           render={

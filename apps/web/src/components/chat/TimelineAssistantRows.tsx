@@ -18,7 +18,12 @@ import { T, useGT, useMessages } from "gt-react";
 import { use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
-import { GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
+import { analyzable } from "../../markdown/formatterPresentation";
+import { openCorrections } from "../../markdown/useGlossCorrections";
+import { useGlossFeedback } from "../../markdown/glossClient";
+import { desktopCapabilities } from "../../customDesktopFrontend";
+import { useMessageGloss } from "../../glossPreferences";
+import { HighlighterIcon, GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
@@ -35,7 +40,11 @@ import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../times
 import { readEnvironmentThreadsWithFamily, readThreadTurnItems } from "../../state/entities";
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
-import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
+import {
+  AssistantMessageBody,
+  MESSAGE_HEADING_LEVEL,
+  MessageAuthorHeading,
+} from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
@@ -55,8 +64,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     <>
       <div className="relative min-w-0 px-1 py-0.5">
         <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
-        <div
-          data-thread-find-text="true"
+        <AssistantMessageBody
           ref={readAloudHighlightRoot(readAloudId)}
           onMouseMove={(event) => hoverReadAloudWord(readAloudId, event.nativeEvent)}
           onMouseLeave={() => clearReadAloudHover(readAloudId)}
@@ -75,8 +83,13 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
           >
             <ChatMarkdown
               text={messageText}
+              glossReplyId={ctx.threadRef && !emptyResponse ? readAloudId : undefined}
               // Adding offsets only at completion replaces static list HTML and clears selections.
               speechOffsets={ctx.readAloudEnabled && !emptyResponse}
+              formatterPresentation={
+                text.length > 0 &&
+                (!row.projectedItem || row.projectedItem.item.status === "completed")
+              }
               renderInsights
               previewMarkdownFences
               cwd={ctx.markdownCwd}
@@ -116,7 +129,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               mediaSizes={row.message.mediaSizes}
             />
           </AssistantCitationSource>
-        </div>
+        </AssistantMessageBody>
         {!row.showAssistantMeta &&
         !row.assistantMetaBelow &&
         row.projectedItem?.item.status === "interrupted" ? (
@@ -169,27 +182,30 @@ export function SentMessageTimelineRow({
   return (
     <div className="min-w-0 px-1 py-0.5">
       <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
-      {/* Sent messages have no message id; citations name their turn item instead. */}
-      <AssistantCitationSource
-        messageId={MessageId.make(row.id)}
-        {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
-        itemKey={row.id}
-        request={ctx.citationRequest}
-        listRef={ctx.listRef}
-      >
-        <ChatMarkdown
-          text={row.text}
-          previewMarkdownFences
-          cwd={ctx.markdownCwd}
-          threadRef={ctx.threadRef ?? undefined}
-          lineBreaks={shouldPreserveAssistantLineBreaks(row.text)}
-          skills={ctx.skills}
-          headingLevelOffset={MESSAGE_HEADING_LEVEL}
-          onUseArtifactTemplate={ctx.onUseArtifactTemplate}
-          onRunShellCommand={ctx.onRunShellCommand}
-          onImageExpand={ctx.onImageExpand}
-        />
-      </AssistantCitationSource>
+      <div data-thread-find-text="true">
+        {/* Sent messages have no message id; citations name their turn item instead. */}
+        <AssistantCitationSource
+          messageId={MessageId.make(row.id)}
+          {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
+          itemKey={row.id}
+          request={ctx.citationRequest}
+          listRef={ctx.listRef}
+        >
+          <ChatMarkdown
+            text={row.text}
+            formatterPresentation
+            previewMarkdownFences
+            cwd={ctx.markdownCwd}
+            threadRef={ctx.threadRef ?? undefined}
+            lineBreaks={shouldPreserveAssistantLineBreaks(row.text)}
+            skills={ctx.skills}
+            headingLevelOffset={MESSAGE_HEADING_LEVEL}
+            onUseArtifactTemplate={ctx.onUseArtifactTemplate}
+            onRunShellCommand={ctx.onRunShellCommand}
+            onImageExpand={ctx.onImageExpand}
+          />
+        </AssistantCitationSource>
+      </div>
     </div>
   );
 }
@@ -280,7 +296,17 @@ function AssistantMessageMeta({
 }) {
   const ctx = use(TimelineRowCtx);
   const m = useMessages();
-
+  const gt = useGT();
+  const { styleKey } = useMessageGloss(desktopCapabilities.gloss, false);
+  const editable = useGlossFeedback(
+    Boolean(
+      styleKey &&
+      ctx.threadRef &&
+      !message.streaming &&
+      analyzable(message.text) &&
+      (!projectedItem || projectedItem.item.status === "completed"),
+    ),
+  );
   return (
     <div
       className={cn(
@@ -305,6 +331,31 @@ function AssistantMessageMeta({
       {!message.streaming && projectedItem ? (
         <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
       ) : null}
+      {editable && (
+        <SharedTooltipTrigger
+          label={gt`Correct highlights`}
+          render={
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost-muted"
+              aria-label={gt`Correct highlights`}
+              onClick={(event) => {
+                const id = ctx.routeThreadKey + ":" + message.id;
+                const viewport =
+                  event.currentTarget.closest("[data-assistant-citation-viewport]") ??
+                  event.currentTarget.ownerDocument;
+                const root = Array.from(
+                  viewport.querySelectorAll<HTMLElement>("[data-gloss-reply]"),
+                ).find((el) => el.dataset.glossReply === id);
+                openCorrections(root);
+              }}
+            />
+          }
+        >
+          <HighlighterIcon className="size-3" />
+        </SharedTooltipTrigger>
+      )}
       {!copyStreaming && message.text?.trim() && (
         <ReadAloudButton
           id={`${ctx.routeThreadKey}:${message.id}`}

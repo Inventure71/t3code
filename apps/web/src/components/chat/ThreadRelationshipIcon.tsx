@@ -59,6 +59,7 @@ export function ThreadRelationshipIcon({
   providerEntries = [],
   anyInstanceBadge = hasInstanceBadge(providerEntries),
   status,
+  showStatusDot = true,
   fallbackIcon: FallbackIcon = BotIcon,
 }: {
   driver?: ProviderDriverKind | undefined;
@@ -67,6 +68,7 @@ export function ThreadRelationshipIcon({
   /** For rows that can't take `providerEntries` but sit in the same list as rows that do. */
   anyInstanceBadge?: boolean;
   status: string | null;
+  showStatusDot?: boolean;
   fallbackIcon?: LucideIcon;
 }) {
   const iconClassName = "size-4 shrink-0 text-muted-foreground";
@@ -84,6 +86,7 @@ export function ThreadRelationshipIcon({
           acpRegistryAgentId={entry?.acpRegistryAgentId}
           acpRegistryIconUrl={entry?.acpRegistryIconUrl ?? provider?.iconUrl}
           showBadge={showInstanceBadge}
+          badgePlacement={showStatusDot ? "inline" : "overlap"}
           size="compact"
           iconClassName={iconClassName}
           className="z-auto"
@@ -91,23 +94,25 @@ export function ThreadRelationshipIcon({
       ) : (
         <FallbackIcon className={iconClassName} />
       )}
-      <span
-        className={cn(
-          "absolute left-3 size-2 rounded-full border-2 border-card",
-          anyInstanceBadge ? "-top-1" : "-bottom-1",
-          status === "running" ||
-            status === "in_progress" ||
-            status === "pending" ||
-            status === "waiting"
-            ? "bg-info"
-            : status === "failed" || status === "error"
-              ? "bg-destructive"
-              : status === "completed"
-                ? "bg-success"
-                : "bg-muted-foreground/45",
-        )}
-        aria-hidden="true"
-      />
+      {showStatusDot ? (
+        <span
+          className={cn(
+            "absolute left-3 size-2 rounded-full border-2 border-card",
+            anyInstanceBadge ? "-top-1" : "-bottom-1",
+            status === "running" ||
+              status === "in_progress" ||
+              status === "pending" ||
+              status === "waiting"
+              ? "bg-info"
+              : status === "failed" || status === "error"
+                ? "bg-destructive"
+                : status === "completed"
+                  ? "bg-success"
+                  : "bg-muted-foreground/45",
+          )}
+          aria-hidden="true"
+        />
+      ) : null}
     </span>
   );
 }

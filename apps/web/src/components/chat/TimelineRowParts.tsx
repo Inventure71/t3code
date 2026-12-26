@@ -1,5 +1,5 @@
 import { useMessages } from "gt-react";
-import { createContext, type ReactNode } from "react";
+import { createContext, type ComponentProps, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
@@ -12,6 +12,11 @@ export const OwnerMessageAuthorContext = createContext<string | undefined>(undef
 
 export function MessageAuthorHeading({ children }: { children: string }) {
   return <h3 className="sr-only select-none">{children}</h3>;
+}
+
+/** The theme uses this element as the assistant message surface. */
+export function AssistantMessageBody(props: ComponentProps<"div">) {
+  return <div data-thread-find-text="true" {...props} />;
 }
 
 export function TimelineRowTimestamp({

@@ -10,6 +10,7 @@ import {
   installCustomTheme,
   removeCustomTheme,
   renameTheme,
+  isReservedThemeId,
   themeIdFromName,
   updateCustomTheme,
   withInstalledThemeId,
@@ -23,7 +24,6 @@ import {
   resolveThemeLabelCollisions,
   truncateThemeName,
 } from "@t3tools/shared/vscodeThemeImport";
-import { isReservedThemeId } from "@t3tools/shared/themeFile";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";

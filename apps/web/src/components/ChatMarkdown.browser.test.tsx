@@ -5,9 +5,12 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { readDisplay } from "../markdown/glossSelection";
+import { AssistantSelectionToolbar } from "./chat/AssistantSelectionToolbar";
+import { openCorrections } from "../markdown/useGlossCorrections";
+import { page, userEvent } from "vite-plus/test/browser";
 
-import { act, render } from "../../test/render";
+import { act, fakeTimers, render } from "../../test/render";
 import "../index.css";
 
 import { filesystemEnvironment } from "../state/filesystem";
@@ -15,6 +18,9 @@ import { hostRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
 import { markdownTree } from "../markdown/wordsHast";
+import { getGlossStatus } from "../markdown/glossClient";
+import { prefetchCompletedGlossReply } from "../markdown/formatterPresentation";
+import { useFormatterSettings } from "../customAppearancePreferences";
 
 const { workspaceSearch, filesystemMetadata } = vi.hoisted(() => ({
   workspaceSearch: vi.fn(),
@@ -36,6 +42,10 @@ vi.mock(import("@t3tools/shared/favicon"), async (original) => {
     },
   };
 });
+vi.mock(import("../customDesktopFrontend"), () => ({
+  isCustomDesktopFrontend: true,
+  desktopCapabilities: { custom: true, gloss: true },
+}));
 vi.mock(import("../useNativeFileDrag"), async (original) => {
   const actual = await original();
   return {
@@ -601,6 +611,267 @@ function buttonsLabelled(container: HTMLElement, label: string) {
 }
 
 const USER_MESSAGE = { userMessage: true };
+
+it("colors and emphasizes completed prose without annotating links, code, or streaming replies", async () => {
+  setup();
+  const text =
+    "The migration succeeded. Keep `git status` and [release notes](https://example.com) intact.";
+  function Message({ streaming }: { streaming: boolean }) {
+    const [, setFormatter] = useFormatterSettings();
+    return (
+      <>
+        <button type="button" onClick={() => setFormatter("off")}>
+          Turn formatter off
+        </button>
+        <button type="button" onClick={() => setFormatter("highlights")}>
+          Use highlights
+        </button>
+        <button type="button" onClick={() => setFormatter("colors")}>
+          Use text colors
+        </button>
+        <ChatMarkdown text={text} cwd={undefined} formatterPresentation isStreaming={streaming} />
+      </>
+    );
+  }
+  using _formatter = {
+    [Symbol.dispose]: () => {
+      window.localStorage.removeItem("t3code:custom-formatter");
+    },
+  };
+  const reply = Promise.withResolvers<Response>();
+  const analyze = vi.fn((_options: RequestInit | undefined) => reply.promise);
+  const originalFetch = window.fetch;
+  using _fetch = vi.spyOn(window, "fetch").mockImplementation(async (resource, options) => {
+    if (resource === "/gloss-config.json") return Response.json({ token: "a".repeat(64) });
+    if (resource === "http://127.0.0.1:46252/v1/format") return analyze(options);
+    return originalFetch(resource, options);
+  });
+  await using screen = await render(<Message streaming />);
+  expect(analyze).not.toHaveBeenCalled();
+
+  await screen.rerender(<Message streaming={false} />);
+  await expect.poll(() => analyze.mock.calls.length).toBe(1);
+  const calls = analyze.mock.calls;
+  const request = JSON.parse(String(calls[0]?.[0]?.body));
+  expect(request).toMatchObject({ model: "latest", offsets: "utf16", returns: ["labels"] });
+  expect(new Headers(calls[0]?.[0]?.headers).get("Gloss-Client")).toBe("t3-ui");
+  expect(request.text).toBe(text);
+  expect(request.style.settings.authorMarkdown).toBe("keep");
+  const start = request.text.indexOf("succeeded");
+  const word = screen.getByText("succeeded", { exact: true });
+  await expect.element(word).not.toBeInTheDocument();
+
+  // The same mounted message is recolored as soon as the deferred request resolves.
+  reply.resolve(
+    Response.json({
+      offsets: "utf16",
+      labels: {
+        spans: [
+          { start, end: start + 9, label: "good", color: "green" },
+          { start, end: start + 9, label: "emphasis", format: "bold" },
+          ...["git status", "release notes"].map((protectedText) => ({
+            start: text.indexOf(protectedText),
+            end: text.indexOf(protectedText) + protectedText.length,
+            label: "bad",
+            color: "red",
+          })),
+        ],
+      },
+    }),
+  );
+  await expect.element(word).toHaveAttribute("data-gloss-color", "green");
+  await expect.element(word).toHaveAttribute("data-gloss-emphasis");
+  await expect.element(word).not.toHaveAttribute("data-gloss-highlight");
+  await expect
+    .element(screen.getByRole("link", { name: "release notes" }))
+    .toHaveAttribute("href", "https://example.com");
+  expect(screen.container.querySelector("code [data-gloss-color]")).toBeNull();
+  expect(screen.container.querySelector("a [data-gloss-color]")).toBeNull();
+
+  await screen.getByRole("button", { name: "Use highlights" }).click();
+  await expect.element(word).toHaveAttribute("data-gloss-highlight");
+  expect(analyze).toHaveBeenCalledTimes(1);
+  await screen.getByRole("button", { name: "Turn formatter off" }).click();
+  await expect.element(word).not.toBeInTheDocument();
+  await expect.element(screen.getByText("git status", { exact: true })).toBeVisible();
+});
+
+it("paints prefetched UTF-16 labels on the correct words without another request", async () => {
+  setup();
+  const text =
+    "🧪 Shipping moved to December 15. Keep `git status` and [release notes](https://example.com) intact.";
+  const analyze = vi.fn((options: RequestInit | undefined) => {
+    const { text: source, offsets } = JSON.parse(String(options?.body)) as {
+      text: string;
+      offsets: string;
+    };
+    expect(offsets).toBe("utf16");
+    expect(source).toBe(text);
+    const start = source.indexOf("December 15");
+    return Response.json({
+      offsets: "utf16",
+      resultId: "prefetched-december",
+      labels: {
+        spans: [{ start, end: start + "December 15".length, label: "date", color: "purple" }],
+      },
+    });
+  });
+  const originalFetch = window.fetch;
+  using _fetch = vi.spyOn(window, "fetch").mockImplementation(async (resource, options) => {
+    if (resource === "/gloss-config.json") return Response.json({ token: "a".repeat(64) });
+    if (resource === "http://127.0.0.1:46252/v1/format") return analyze(options);
+    return originalFetch(resource, options);
+  });
+  const warm = prefetchCompletedGlossReply(text, "backfill");
+  const prefetched = await warm?.result;
+  expect(prefetched?.spans).toHaveLength(1);
+  expect(prefetched).toMatchObject({ text, resultId: "prefetched-december" });
+  await using screen = await renderText(text, { formatterPresentation: true });
+  await expect
+    .element(screen.getByText("December 15", { exact: true }))
+    .toHaveAttribute("data-gloss-color", "purple");
+  await expect
+    .element(screen.getByRole("link", { name: "release notes" }))
+    .toHaveAttribute("href", "https://example.com");
+  expect(screen.container.textContent).toContain(
+    "🧪 Shipping moved to December 15. Keep git status and release notes intact.",
+  );
+  expect(analyze).toHaveBeenCalledTimes(1);
+});
+
+it("sends a raw user Markdown message and keeps label offsets after Markdown syntax", async () => {
+  setup();
+  const text = [
+    "# Release",
+    "",
+    "- 🧪 Amy &amp; Leo ran **all** checks.",
+    "- [Check](https://example.com/Check) / Check passed.",
+    "",
+    "> Pending right now!\\*",
+    "> Wait until Friday.",
+    "",
+    "```txt",
+    "Friday",
+    "```",
+    "",
+  ].join("\n");
+  const originalFetch = window.fetch;
+  using _fetch = vi.spyOn(window, "fetch").mockImplementation(async (resource, options) => {
+    if (resource === "/gloss-config.json") return Response.json({ token: "a".repeat(64) });
+    if (resource !== "http://127.0.0.1:46252/v1/format") return originalFetch(resource, options);
+    expect(JSON.parse(String(options?.body)).text).toBe(text);
+    return Response.json({
+      offsets: "utf16",
+      labels: {
+        spans: [
+          { start: text.indexOf("Amy"), end: text.indexOf(" ran"), label: "person", color: "blue" },
+          {
+            start: text.indexOf("Check passed"),
+            end: text.indexOf("Check passed") + "Check passed".length,
+            label: "good",
+            color: "green",
+          },
+          {
+            start: text.indexOf("Friday"),
+            end: text.indexOf("Friday") + 6,
+            label: "date",
+            color: "purple",
+          },
+        ],
+      },
+    });
+  });
+  await using screen = await renderText(text, {
+    formatterPresentation: true,
+    extensions: USER_MESSAGE,
+    parseRawHtml: false,
+    lineBreaks: true,
+  });
+  await expect
+    .element(screen.getByText("Amy & Leo", { exact: true }))
+    .toHaveAttribute("data-gloss-color", "blue");
+  await expect
+    .element(screen.getByText("Check passed", { exact: true }))
+    .toHaveAttribute("data-gloss-color", "green");
+  await expect
+    .element(screen.getByRole("link", { name: "Check" }))
+    .toHaveAttribute("href", "https://example.com/Check");
+  expect(screen.container.querySelector("blockquote [data-gloss-color]")?.textContent).toBe(
+    "Friday",
+  );
+  expect(screen.container.querySelector("pre [data-gloss-color]")).toBeNull();
+});
+
+it("paints Gloss spans inside headings, tables, and authored emphasis at the correct occurrence", async () => {
+  setup();
+  const text = [
+    "# 🧪 The export failed on December 15",
+    "",
+    "The retry **succeeded**. The rollout is *still tentative*.",
+    "",
+    "| Status | Date |",
+    "| --- | --- |",
+    "| Ready | December 15 |",
+    "| Ready | [December 15](https://example.com) |",
+    "",
+    "The note includes `December 15` without changes.",
+  ].join("\n");
+  const headingDate = text.indexOf("December 15");
+  const tableDate = text.indexOf("December 15", headingDate + 1);
+  const linkDate = text.indexOf("December 15", tableDate + 1);
+  const codeDate = text.indexOf("December 15", linkDate + 1);
+  const mark = (needle: string, label: string, color: string, start = text.indexOf(needle)) => ({
+    start,
+    end: start + needle.length,
+    label,
+    color,
+  });
+  const spans = [
+    mark("failed", "bad", "red"),
+    mark("succeeded", "good", "green"),
+    {
+      start: text.indexOf("succeeded"),
+      end: text.indexOf("succeeded") + 9,
+      label: "emphasis",
+      format: "bold",
+    },
+    mark("still tentative", "unsure", "yellow"),
+    mark("December 15", "date", "orange", tableDate),
+    mark("December 15", "date", "purple", headingDate),
+    mark("December 15", "date", "red", linkDate),
+    mark("December 15", "date", "red", codeDate),
+  ];
+  const originalFetch = window.fetch;
+  using _fetch = vi.spyOn(window, "fetch").mockImplementation(async (resource, options) => {
+    if (resource === "/gloss-config.json") return Response.json({ token: "a".repeat(64) });
+    if (resource !== "http://127.0.0.1:46252/v1/format") return originalFetch(resource, options);
+    expect(JSON.parse(String(options?.body)).text).toBe(text);
+    return Response.json({ offsets: "utf16", labels: { spans } });
+  });
+
+  await using screen = await renderText(text, { formatterPresentation: true });
+  const heading = screen.getByRole("heading", { name: "🧪 The export failed on December 15" });
+  await expect
+    .element(heading.getByText("failed", { exact: true }))
+    .toHaveAttribute("data-gloss-color", "red");
+  await expect
+    .element(heading.getByText("December 15", { exact: true }))
+    .toHaveAttribute("data-gloss-color", "purple");
+  const dateCell = screen.getByRole("cell", { name: "December 15" }).first();
+  await expect
+    .element(dateCell.getByText("December 15", { exact: true }))
+    .toHaveAttribute("data-gloss-color", "orange");
+  const succeeded = screen.getByText("succeeded", { exact: true });
+  await expect.element(succeeded).toHaveAttribute("data-gloss-color", "green");
+  expect(succeeded.element().closest("strong")).not.toBeNull();
+  expect(succeeded.element()).not.toHaveAttribute("data-gloss-emphasis");
+  const tentative = screen.getByText("still tentative", { exact: true });
+  await expect.element(tentative).toHaveAttribute("data-gloss-color", "yellow");
+  expect(tentative.element().closest("em")).not.toBeNull();
+  expect(
+    screen.container.querySelector("a [data-gloss-color], code [data-gloss-color]"),
+  ).toBeNull();
+});
 
 it("loads a host image through the page's own route when there is no environment", async () => {
   setup();
@@ -2128,4 +2399,465 @@ it("follows a link to a heading in a separate reply in the same pop-out", async 
   doc.querySelector("a")!.click();
   expect(popoutScroll).toHaveBeenCalledOnce();
   expect(mainScroll).not.toHaveBeenCalled();
+});
+
+it("recolors a mounted reply when the same Gloss model name gets a new digest", async () => {
+  let digest = "one";
+  const text = "Ready to ship";
+  const originalFetch = window.fetch;
+  using _fetch = vi.spyOn(window, "fetch").mockImplementation(async (resource, options) => {
+    if (resource === "/gloss-config.json") return Response.json({ token: "a".repeat(64) });
+    if (resource === "http://127.0.0.1:46252/v1/status")
+      return Response.json({
+        state: "ready",
+        latest: "test",
+        models: [{ name: "test", digest }],
+      });
+    if (resource === "http://127.0.0.1:46252/v1/format")
+      return Response.json({
+        model: "test",
+        modelDigest: digest,
+        offsets: "utf16",
+        labels: {
+          spans: [
+            { start: 0, end: 5, label: "good", color: digest === "one" ? "green" : "purple" },
+          ],
+        },
+      });
+    return originalFetch(resource, options);
+  });
+  await using screen = await renderText(text, { formatterPresentation: true });
+  const ready = screen.getByText("Ready", { exact: true });
+  await expect.element(ready).toHaveAttribute("data-gloss-color", "green");
+  digest = "two";
+  await getGlossStatus();
+  await expect.element(ready).toHaveAttribute("data-gloss-color", "purple");
+});
+
+it("corrects a completed Gloss reply, retries a lost receipt and withdraws after remount", async () => {
+  setup();
+  const text = "No tests failed. Keep **this** and `failed`.";
+  const threadRef = {
+    threadId: ThreadId.make("garden"),
+    environmentId: EnvironmentId.make("fiction"),
+  };
+  const submissions: string[] = [];
+  let version = 0;
+  let formats = 0;
+  using _fetch = vi.spyOn(window, "fetch").mockImplementation(async (resource, options) => {
+    if (resource === "/gloss-config.json") return Response.json({ token: "z".repeat(64) });
+    const url = String(resource);
+    if (!url.startsWith("http://127.0.0.1:46252/")) return Response.json({}, { status: 404 });
+    if (url.endsWith("/v1/status")) return Response.json({ state: "ready", feedback: { version } });
+    if (url.endsWith("/v1/format")) {
+      formats++;
+      return Response.json({
+        offsets: "utf16",
+        id: "wrong",
+        resultId: "garden-result",
+        labels: {
+          spans: [
+            { start: 9, end: 15, label: "bad", color: "red" },
+            { start: 9, end: 15, label: "key", format: "bold" },
+          ],
+        },
+      });
+    }
+    const raw = String(options?.body);
+    submissions.push(raw);
+    if (submissions.length === 1) throw new TypeError("disconnected");
+    return Response.json({
+      feedbackId: JSON.parse(raw).feedbackId,
+      status: url.endsWith("/withdraw") ? "withdrawn" : "pending",
+      linked: true,
+    });
+  });
+  const reply = (id: string, source = text) => (
+    <ChatMarkdown
+      text={source}
+      cwd={undefined}
+      formatterPresentation
+      glossReplyId={id}
+      threadRef={threadRef}
+    />
+  );
+  onTestFinished(() => localStorage.removeItem("t3code:gloss-feedback:1:garden"));
+  await getGlossStatus();
+  await using screen = await render(
+    <>
+      <AssistantSelectionToolbar isWorking={false} threadRef={threadRef} viewport={document.body} />
+      <div data-assistant-citation-source="garden">{reply("garden")}</div>
+    </>,
+  );
+  const root = () => screen.container.querySelector<HTMLElement>(".chat-markdown")!;
+  const mark = () => root().querySelector<HTMLElement>("[data-gloss-color]")!;
+  await vi.waitFor(() => expect(mark()?.dataset.glossColor).toBe("red"));
+  expect(root().hasAttribute("data-gloss-reply")).toBe(false);
+  version = 1;
+  await act(async () => {
+    await getGlossStatus();
+  });
+  await vi.waitFor(() => expect(root().dataset.glossReply).toBe("garden"));
+  const dialog = page.getByRole("dialog");
+  const button = (name: string) => dialog.getByRole("button", { name, exact: true });
+  {
+    using _timers = fakeTimers();
+    for (const target of [mark(), root().querySelector("strong")!]) {
+      await act(() => {
+        target.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+        vi.advanceTimersByTime(1000);
+      });
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    }
+  }
+  const markedRange = new Range();
+  markedRange.selectNodeContents(mark());
+  await act(() => openCorrections(root(), markedRange));
+  await expect.element(dialog).toBeVisible();
+  await button("Green").click();
+  await button("Undo").click();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(submissions).toHaveLength(0);
+  const range = new Range();
+  range.setStart(root().querySelector("p")!.firstChild!, 0);
+  range.setEnd(mark().firstChild!, 6);
+  await userEvent.keyboard("{ArrowRight}");
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  const correct = page.getByRole("button", { name: "Correct highlights" });
+  await expect.element(correct).toBeVisible();
+  await userEvent.tab();
+  await expect.element(correct).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(dialog).toBeVisible();
+  await button("Green").click();
+  expect(
+    dialog
+      .element()
+      .querySelector(".chat-markdown [data-gloss-color]")
+      ?.getAttribute("data-gloss-color"),
+  ).toBe("green");
+  expect(mark().dataset.glossColor).toBe("red");
+  await dialog.getByRole("textbox").fill("Read the entire clause.");
+  await button("Save feedback").click();
+  await expect.element(button("Retry")).toBeVisible();
+  await button("Retry").click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(submissions[0]).toBe(submissions[1]);
+  const payload = JSON.parse(submissions[0]!);
+  expect(payload).toEqual({
+    text,
+    feedbackId: expect.any(String),
+    offsets: "utf16",
+    resultId: "garden-result",
+    before: [{ start: 9, end: 15, color: "red" }],
+    after: [{ start: 0, end: 15, color: "green" }],
+    editedRanges: [{ start: 0, end: 15 }],
+    comment: "Read the entire clause.",
+    commentRange: { start: 0, end: 15 },
+  });
+  expect(mark().dataset.glossColor).toBe("green");
+  expect(root().querySelector("code")?.textContent).toBe("failed");
+  expect(root().querySelector("[data-gloss-emphasis]")?.textContent).toBe("failed");
+  await screen.rerender(reply("other"));
+  await vi.waitFor(() => expect(mark()?.dataset.glossColor).toBe("red"));
+  await screen.rerender(<div />);
+  await screen.rerender(reply("garden"));
+  await vi.waitFor(() => expect(mark()?.dataset.glossColor).toBe("green"));
+  expect(readDisplay(root(), text).before).toEqual(payload.after);
+  const subset = new Range();
+  subset.setStart(mark().firstChild!, 3);
+  subset.setEnd(mark().firstChild!, 8);
+  await act(() => openCorrections(root(), subset));
+  await button("Highlight").click();
+  await button("Blue").click();
+  expect(dialog.element().querySelector(".chat-markdown [data-gloss-highlight]")?.textContent).toBe(
+    "tests",
+  );
+  await button("Clear").click();
+  await button("Save feedback").click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(JSON.parse(submissions[2]!)).toMatchObject({
+    before: payload.after,
+    after: [
+      { start: 0, end: 3, color: "green" },
+      { start: 8, end: 15, color: "green" },
+    ],
+    editedRanges: [{ start: 3, end: 8 }],
+  });
+  await act(() => openCorrections(root()));
+  await button("Undo saved feedback").click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(readDisplay(root(), text).before).toEqual(payload.after);
+  await act(() => openCorrections(root()));
+  await button("Undo saved feedback").click();
+  await vi.waitFor(() => expect(mark().dataset.glossColor).toBe("red"));
+  expect(JSON.parse(submissions[4]!)).toEqual({ feedbackId: payload.feedbackId });
+  expect(formats).toBe(1);
+});
+
+it("maps rendered prose to exact Markdown through entities, emphasis, links and repeated text", async () => {
+  setup();
+  const source =
+    "Moss &amp; \\* 🪴 e\u0301\n\n**Moss *green*** [Moss](https://example.org)\n\n`Moss`";
+  await using screen = await renderText(source);
+  const root = screen.container.querySelector<HTMLElement>(".chat-markdown")!;
+  const select = (node: Node, from = 0, to = node.textContent!.length) => {
+    const range = new Range();
+    range.setStart(node, from);
+    range.setEnd(node, to);
+    return readDisplay(root, source, range).passage.ranges.map((r) => source.slice(r.start, r.end));
+  };
+  const first = root.querySelector("p")!.firstChild!;
+  expect(select(first, 5, 6)).toEqual(["&amp;"]);
+  expect(select(first, 7, 8)).toEqual(["\\*"]);
+  expect(select(first, 9, 10)).toEqual([]);
+  expect(select(first, 9, 11)).toEqual(["🪴"]);
+  expect(select(first, 12, 13)).toEqual([]);
+  expect(select(first, 12, 14)).toEqual(["e\u0301"]);
+  const link = root.querySelector("a")!;
+  const range = new Range();
+  range.setStart(root.querySelector("strong")!.firstChild!, 0);
+  range.setEndAfter(link);
+  const { ranges } = readDisplay(root, source, range).passage;
+  expect(ranges.map((r) => source.slice(r.start, r.end))).toEqual(["Moss", "green", "Moss"]);
+  expect(ranges.at(-1)?.start).toBe(source.indexOf("[Moss]") + 1);
+  expect(select(root.querySelector("code")!.firstChild!)).toEqual([]);
+  await screen.rerender(
+    <ChatMarkdown
+      text={source}
+      cwd={undefined}
+      glossPreview={{
+        result: { text: source, spans: [], resultId: undefined },
+        highlights: false,
+        outcomeFirst: true,
+        corrections: ranges.map((r) => ({ ...r, channel: "highlight", value: "highlight-teal" })),
+      }}
+    />,
+  );
+  expect(root.querySelector("a")?.getAttribute("href")).toBe("https://example.org");
+  expect(root.querySelector("a [data-gloss-highlight]")?.textContent).toBe("Moss");
+  expect(root.querySelector("strong em [data-gloss-color]")?.textContent).toBe("green");
+  expect(root.querySelector("code [data-gloss-color]")).toBeNull();
+});
+
+it("keeps a comment private to its source, offers unlinked save only after a mismatch and invalidates the editor", async () => {
+  setup();
+  const text = "Berry trail, berry trail.\n\nHere comes the rain.";
+  const threadRef = {
+    threadId: ThreadId.make("berry"),
+    environmentId: EnvironmentId.make("fiction"),
+  };
+  const requests: Array<Record<string, unknown>> = [];
+  using _fetch = vi.spyOn(window, "fetch").mockImplementation(async (resource, options) => {
+    const url = String(resource);
+    if (url === "/gloss-config.json") return Response.json({ token: "z".repeat(64) });
+    if (!url.startsWith("http://127.0.0.1:46252/")) return Response.json({}, { status: 404 });
+    if (url.endsWith("/status")) return Response.json({ state: "ready", feedback: { version: 1 } });
+    if (url.endsWith("/format"))
+      return Response.json({ resultId: "berry-result", offsets: "utf16", labels: { spans: [] } });
+    const body = JSON.parse(String(options?.body));
+    requests.push(body);
+    if (requests.length < 3)
+      return Response.json(
+        { error: { code: requests.length === 1 ? "feedback_conflict" : "result_mismatch" } },
+        { status: 409 },
+      );
+    return Response.json({ feedbackId: body.feedbackId, status: "pending", linked: false });
+  });
+  const reply = (value: string, streaming = false) => (
+    <ChatMarkdown
+      isStreaming={streaming}
+      streamingId="berry"
+      text={value}
+      cwd={undefined}
+      formatterPresentation
+      glossReplyId="berry"
+      threadRef={threadRef}
+    />
+  );
+  onTestFinished(() => localStorage.removeItem("t3code:gloss-feedback:1:berry"));
+  await getGlossStatus();
+  await using screen = await render(reply(text, true));
+  expect(screen.container.querySelector("[data-gloss-reply]")).toBeNull();
+  await screen.rerender(reply(text));
+  const root = () => screen.container.querySelector("[data-gloss-reply]")!;
+  await vi.waitFor(() => expect(root()).toBeTruthy());
+  await act(() => openCorrections(root()));
+  const dialog = page.getByRole("dialog");
+  const save = dialog.getByRole("button", { name: "Save feedback" });
+  await dialog.getByRole("textbox").fill("A woodland note");
+  await save.click();
+  await expect
+    .element(dialog.getByRole("alert"))
+    .toHaveTextContent("Feedback ID conflict. Your changes are still here.");
+  await expect.element(dialog.getByRole("textbox")).toHaveValue("A woodland note");
+  await save.click();
+  await dialog.getByRole("button", { name: "Save unlinked" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(requests[1]).toMatchObject({ resultId: "berry-result" });
+  expect(requests[2]).toEqual({
+    feedbackId: requests[1]!.feedbackId,
+    text,
+    offsets: "utf16",
+    before: [],
+    comment: "A woodland note",
+  });
+  const stored = localStorage.getItem("t3code:gloss-feedback:1:berry");
+  expect(stored).not.toContain("woodland");
+  expect(stored).not.toContain("trail");
+  await act(() => openCorrections(root()));
+  await expect.element(dialog).toBeVisible();
+  await screen.rerender(reply("Updated berry trail."));
+  await expect.element(dialog).not.toBeInTheDocument();
+  await vi.waitFor(() => expect(root()).toBeTruthy());
+  await act(() => openCorrections(root()));
+  await expect
+    .element(dialog.getByRole("button", { name: "Undo saved feedback" }))
+    .not.toBeInTheDocument();
+});
+
+it("edits independent Gloss reading effects and line styles without rewriting Markdown", async () => {
+  setup();
+  const text = "No tests failed.\n\nKeep **this** and `code`.";
+  const requests: Array<Record<string, unknown>> = [];
+  const feedback = {
+    version: 1,
+    formats: ["bold", "italic", "dim", "strike", "dimItalic", "dimStrike"],
+    soft: true,
+    lineRoles: [
+      "plain",
+      "heading2",
+      "bullet",
+      "ordered",
+      "checkbox",
+      "checked",
+      "term",
+      "continuation",
+    ],
+    maxDepth: 2,
+  };
+  using _fetch = vi.spyOn(window, "fetch").mockImplementation(async (resource, options) => {
+    const url = String(resource);
+    if (url === "/gloss-config.json") return Response.json({ token: "z".repeat(64) });
+    if (!url.startsWith("http://127.0.0.1:46252/")) return Response.json({}, { status: 404 });
+    if (url.endsWith("/status")) return Response.json({ state: "ready", feedback });
+    if (url.endsWith("/format"))
+      return Response.json({
+        resultId: "fern-result",
+        offsets: "utf16",
+        labels: {
+          spans: [
+            { start: 9, end: 15, label: "bad", color: "red" },
+            { start: 9, end: 15, label: "key", format: "bold" },
+          ],
+        },
+      });
+    const body = JSON.parse(String(options?.body));
+    requests.push(body);
+    return Response.json({
+      feedbackId: body.feedbackId,
+      status: url.endsWith("/withdraw") ? "withdrawn" : "pending",
+      linked: true,
+    });
+  });
+  const reply = (
+    <ChatMarkdown
+      text={text}
+      cwd={undefined}
+      formatterPresentation
+      glossReplyId="fern"
+      threadRef={{ threadId: ThreadId.make("fern"), environmentId: EnvironmentId.make("fiction") }}
+    />
+  );
+  onTestFinished(() => localStorage.removeItem("t3code:gloss-feedback:1:fern"));
+  await getGlossStatus();
+  await using screen = await render(reply);
+  const root = () => screen.container.querySelector<HTMLElement>("[data-gloss-reply]")!;
+  await vi.waitFor(() =>
+    expect(root()?.querySelector("[data-gloss-emphasis]")?.textContent).toBe("failed"),
+  );
+  const range = new Range();
+  range.selectNodeContents(root().querySelector("[data-gloss-emphasis]")!);
+  await act(() => openCorrections(root(), range));
+  const dialog = page.getByRole("dialog");
+  const button = (name: string) => dialog.getByRole("button", { name, exact: true });
+  await expect.element(button("Bold")).toHaveAttribute("aria-pressed", "true");
+  const region = dialog.getByRole("region", { name: "Whole reply" });
+  (region.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Control>}b{/Control}");
+  await expect.element(button("Bold")).toHaveAttribute("aria-pressed", "false");
+  await button("Italic").click();
+  await button("Green").click();
+  await button("Highlight").click();
+  await button("Yellow").click();
+  const preview = () =>
+    dialog.element().querySelector<HTMLElement>(".chat-markdown [data-gloss-background]")!;
+  expect(preview().dataset.glossColor).toBe("green");
+  expect(preview().dataset.glossBackground).toBe("yellow");
+  expect(getComputedStyle(preview()).fontWeight).toBe("400");
+  expect(getComputedStyle(preview()).fontStyle).toBe("italic");
+  await dialog.getByRole("combobox").selectOptions("bullet");
+  await button("Indent").click();
+  expect(dialog.element().querySelector("[data-gloss-line=bullet]")?.textContent).toBe(
+    "No tests failed.",
+  );
+  await button("Save feedback").click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(requests[0]).toMatchObject({
+    text,
+    resultId: "fern-result",
+    editedRanges: [{ start: 9, end: 15 }],
+    editedLineStarts: [0],
+    beforeLines: [
+      { start: 0, role: "plain", depth: 0 },
+      { start: 18, role: "plain", depth: 0 },
+    ],
+    afterLines: [
+      { start: 0, role: "bullet", depth: 1 },
+      { start: 18, role: "plain", depth: 0 },
+    ],
+  });
+  expect(requests[0]?.after).toEqual([
+    { start: 9, end: 15, color: "green" },
+    { start: 9, end: 15, color: "highlight-yellow" },
+    { start: 9, end: 15, format: "italic" },
+    { start: 25, end: 29, format: "bold" },
+  ]);
+  await screen.rerender(<div />);
+  await screen.rerender(reply);
+  await vi.waitFor(() => expect(root()?.querySelector("[data-gloss-line=bullet]")).toBeTruthy());
+  expect(root().querySelector("code")?.textContent).toBe("code");
+  expect(root().querySelector("[data-gloss-background=yellow]")?.textContent).toBe("failed");
+  const sub = new Range();
+  sub.setStart(root().querySelector("strong")!.firstChild!, 1);
+  sub.setEnd(root().querySelector("strong")!.firstChild!, 3);
+  await act(() => openCorrections(root(), sub));
+  await button("Bold").click();
+  await button("Save feedback").click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(requests[1]?.editedRanges).toEqual([{ start: 26, end: 28 }]);
+  expect(requests[1]?.editedLineStarts).toBeUndefined();
+  expect(root().querySelector("strong [data-gloss-emphasis=false]")?.textContent).toBe("hi");
+  await act(() => openCorrections(root()));
+  await button("Undo saved feedback").click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(root().querySelector("strong [data-gloss-emphasis=false]")).toBeNull();
+  await act(() => openCorrections(root()));
+  await button("Undo saved feedback").click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(root().querySelector("[data-gloss-line]")).toBeNull();
+  expect(root().querySelector("[data-gloss-color=red]")?.textContent).toBe("failed");
+  const second = new Range();
+  second.selectNodeContents(root().querySelector("strong")!);
+  await act(() => openCorrections(root(), second));
+  await dialog.getByRole("combobox").selectOptions("checked");
+  await button("Save feedback").click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(requests.at(-1)?.editedLineStarts).toEqual([18]);
+  expect(requests.at(-1)?.editedRanges).toBeUndefined();
+  expect(requests.at(-1)?.after).toBeUndefined();
+  expect(root().querySelector("[data-gloss-line=checked] code")?.textContent).toBe("code");
+  expect(root().querySelector("input")).toBeNull();
 });

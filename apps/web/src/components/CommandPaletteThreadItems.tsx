@@ -15,12 +15,14 @@ import {
 } from "@t3tools/shared/paletteSearch";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigate } from "@tanstack/react-router";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Atom from "effect/reactivity/Atom";
 import { MessageSquareIcon } from "lucide-react";
 import { createContext, use, useState } from "react";
 import { useGT, useMessages } from "gt-react";
 
+import { isCustomDesktopFrontend } from "../customDesktopFrontend";
+import { useDeviceIdentity } from "../deviceIdentity";
 import {
   applyProviderInstanceSettings,
   deriveProviderInstanceEntries,
@@ -35,7 +37,6 @@ import { primaryServerProvidersAtom } from "../state/server";
 import { threadEnvironment } from "../state/threads";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useAtomCommand } from "../state/use-atom-command";
-import { buildThreadRouteParams } from "../threadRoutes";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import type { SidebarThreadSummary } from "../types";
 import { buildThreadActionItems, ITEM_ICON_CLASS } from "./CommandPalette.logic";
@@ -117,25 +118,39 @@ function PaletteThreadPullRequestNumber({ thread }: { thread: SidebarThreadSumma
 
 function useConnectedThreadSearch(query: string) {
   const { environments } = useEnvironments();
-  const { projectEnvironmentLocationById } = useEnvironmentLookups();
+  const { labels } = usePaletteThreadEnvironmentLabels();
   const environmentIds: ReadonlyArray<EnvironmentId> = environments
     .filter((environment) => environment.connection.phase === "connected")
     .map((environment) => environment.environmentId);
-  // The palette matches environment names when there are several; older rows must match the same.
   const environmentLabels =
-    environments.length > 1
-      ? Object.fromEntries(
-          environmentIds.flatMap((environmentId) => {
-            const label = projectEnvironmentLocationById.get(environmentId)?.label;
-            return label === undefined || label === null ? [] : [[environmentId, label]];
-          }),
-        )
-      : undefined;
+    labels === undefined
+      ? undefined
+      : Object.fromEntries(
+          environmentIds.flatMap((id) => (labels[id] === undefined ? [] : [[id, labels[id]]])),
+        );
   return useThreadSearch(
     environmentIds,
     query,
     environmentLabels === undefined ? {} : { environmentLabels },
   );
+}
+
+function usePaletteThreadEnvironmentLabels() {
+  const { environmentLabelById, projectEnvironmentLocationById } = useEnvironmentLookups();
+  const assignments = useDeviceIdentity((state) => (state.useNicknames ? state.assignments : null));
+  const labels = isCustomDesktopFrontend
+    ? Object.fromEntries(
+        Array.from(environmentLabelById, ([id, label]) => {
+          const nickname = assignments?.[id]?.nickname;
+          return [id, nickname ? `${label} ${nickname}` : label];
+        }),
+      )
+    : projectEnvironmentLocationById.size > 1
+      ? Object.fromEntries(
+          Array.from(projectEnvironmentLocationById, ([id, location]) => [id, location.label]),
+        )
+      : undefined;
+  return { labels, projectEnvironmentLocationById };
 }
 
 type PaletteActiveThread = {
@@ -155,7 +170,8 @@ function useThreadActionItems(input: {
   const messages = useMessages();
   const gt = useGT();
   const threads = usePaletteThreadShells();
-  const { projectEnvironmentLocationById } = useEnvironmentLookups();
+  const { labels: environmentLabels, projectEnvironmentLocationById } =
+    usePaletteThreadEnvironmentLabels();
   const providerEntryByEnvironmentAndInstanceId = useAtomValue(
     providerEntryByEnvironmentAndInstanceIdAtom,
   );
@@ -163,10 +179,10 @@ function useThreadActionItems(input: {
   return buildThreadActionItems(
     {
       threads,
-      ...(projectEnvironmentLocationById.size > 1
+      ...(environmentLabels !== undefined
         ? {
             environmentLabelOf: (thread: (typeof threads)[number]) =>
-              projectEnvironmentLocationById.get(thread.environmentId)?.label ?? null,
+              environmentLabels[thread.environmentId] ?? null,
           }
         : {}),
       ...(activeThread ? { activeThread } : {}),
@@ -192,6 +208,7 @@ function useThreadActionItems(input: {
             project={projectByKey.get(projectKey) ?? null}
             projectIconFallbacks={projectIconFallbacksByKey.get(projectKey) ?? []}
             projectTitle={projectTitle ?? null}
+            environmentId={thread.environmentId}
             environmentLabel={
               projectEnvironmentLocationById.get(thread.environmentId)?.label ??
               gt({ context: "machine location" })`Remote`
@@ -224,10 +241,10 @@ export function useCommandPaletteThreadItems(input: {
   readonly activeThread: PaletteActiveThread | null;
   readonly threadSearchQuery: string;
   readonly hasInteractedWithResults?: boolean;
+  readonly openThread: (ref: ScopedThreadRef) => Promise<void>;
 }) {
   const { activeThread, threadSearchQuery, hasInteractedWithResults = false } = input;
   const messages = useMessages();
-  const navigate = useNavigate();
   const messageSearch = useConnectedThreadSearch(threadSearchQuery);
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   // Ranking is relative to when the palette opened, so rows do not reorder as time passes.
@@ -262,10 +279,7 @@ export function useCommandPaletteThreadItems(input: {
         },
       });
     }
-    await navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
-    });
+    await input.openThread(scopeThreadRef(thread.environmentId, thread.id));
   });
   const threadItems = useThreadActionItems({ activeThread, runThread });
 

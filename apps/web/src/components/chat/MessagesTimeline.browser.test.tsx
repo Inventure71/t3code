@@ -25,6 +25,7 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type ComponentRef,
   type ReactElement,
 } from "react";
 import { createPortal } from "react-dom";
@@ -35,6 +36,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import "~/index.css";
+import "../rippleLiveBackground.css";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "../../state/threads";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
@@ -290,6 +292,62 @@ function setup({ scheduledTasks = [] as ReadonlyArray<{ id: string; title: strin
   environmentQuery.error = "Pull request not found";
   environmentQuery.data = { tasks: scheduledTasks };
 }
+
+it("lets Ripple background drags pass the messages without selecting text", async () => {
+  await using screen = await renderElement(
+    <div data-slot="sidebar-wrapper">
+      <div data-ripple-live-background="" aria-hidden />
+      <div data-chat-column>
+        <MessagesTimeline
+          {...baseProps()}
+          timelineEntries={[
+            message("First message can be copied", {}, "first"),
+            message("Second message can be copied", {}, "second"),
+            message("Third message can be copied", {}, "third"),
+          ]}
+        />
+      </div>
+    </div>,
+  );
+  const firstText = screen.getByText("First message can be copied", { exact: true });
+  const thirdText = screen.getByText("Third message can be copied", { exact: true });
+  await expect.element(firstText).toBeVisible();
+  await expect.element(thirdText).toBeVisible();
+  thirdText.element().scrollIntoView({ block: "nearest", inline: "nearest" });
+  const first = firstText.element().getBoundingClientRect();
+  const third = thirdText.element().getBoundingClientRect();
+  const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
+  const drag = async (x1: number, y1: number, x2: number, y2: number) => {
+    window.getSelection()?.removeAllRanges();
+    const mouse = (type: "mousePressed" | "mouseMoved" | "mouseReleased", x: number, y: number) =>
+      cdp().send("Input.dispatchMouseEvent", {
+        type,
+        x: frame.left + x,
+        y: frame.top + y,
+        button: "left",
+        buttons: type === "mouseReleased" ? 0 : 1,
+        clickCount: 1,
+      });
+    await cdp().send("Input.dispatchMouseEvent", {
+      type: "mouseMoved",
+      x: x1 + frame.left,
+      y: y1 + frame.top,
+    });
+    await mouse("mousePressed", x1, y1);
+    await mouse("mouseMoved", (x1 + x2) / 2, (y1 + y2) / 2);
+    await mouse("mouseMoved", x2, y2);
+    await mouse("mouseReleased", x2, y2);
+    return window.getSelection()?.toString();
+  };
+  const gutterX = screen.container.getBoundingClientRect().left + 24;
+  const firstY = first.top + first.height / 2;
+  const thirdY = third.top + third.height / 2;
+  expect(await drag(gutterX, firstY, gutterX, thirdY)).toBe("");
+  expect(await drag(gutterX, firstY, third.left + 40, thirdY)).toBe("");
+  expect(await drag(first.left + 1, firstY, first.right - 1, firstY)).toBe(
+    "First message can be copied",
+  );
+});
 
 const TASK_ID = ScheduledTaskId.make("task-1");
 const AUTOMATION_PROMPT = "Triage the inbox\n\nLabel every new issue and close duplicates.";
@@ -1084,6 +1142,41 @@ describe("MessagesTimeline work rows", () => {
     await click(row);
     await vi.waitFor(() => expect(screen.text()).toContain("Which extras?None selected"));
   });
+});
+
+it("keeps the keyboard-selected message when earlier turns load in the minimap", async () => {
+  const select = vi.fn();
+  const railRef = createRef<ComponentRef<typeof TimelineMinimap>>();
+  function Rail({ ids }: { ids: string[] }) {
+    const [scrollNode, setScrollNode] = useState<HTMLDivElement | null>(null);
+    return (
+      <div ref={setScrollNode}>
+        {scrollNode ? (
+          <TimelineMinimap
+            ref={railRef}
+            scrollNode={scrollNode}
+            hasPersistentGutter
+            hitStrip={{ left: 10, width: 42 }}
+            items={ids.map((id, rowIndex) => ({ id, userText: id, assistantText: null, rowIndex }))}
+            stripMap={new Map()}
+            onSelect={select}
+          />
+        ) : null}
+      </div>
+    );
+  }
+  await using screen = await renderElement(<Rail ids={["First", "Second", "Third"]} />);
+  await act(() => railRef.current?.setCurrentIndex(0));
+  await act(async () => screen.button(/^Jump to message/).focus());
+  await userEvent.keyboard("{ArrowDown}");
+  await expect
+    .element(screen.getByRole("button", { name: "Jump to message: Second" }))
+    .toBeInTheDocument();
+  await screen.rerender(<Rail ids={["Earlier", "First", "Second", "Third"]} />);
+  await userEvent.keyboard("{Enter}");
+  expect(select).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ id: "Second", rowIndex: 2 }),
+  );
 });
 
 describe("MessagesTimeline messages", () => {

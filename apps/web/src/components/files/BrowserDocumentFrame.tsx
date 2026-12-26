@@ -388,10 +388,20 @@ export function HtmlRenderDocument(props: {
   readonly onUnhandledEscape?: () => void;
   /** Keeps the page's scrollIntoView calls from scrolling the host, for frames inline in the chat. */
   readonly containScroll?: boolean | undefined;
+  readonly translucent?: boolean | undefined;
   /** Reports fullscreen changes so virtualized rows can stay mounted. */
   readonly onFullscreenChange?: ((fullscreen: boolean) => void) | undefined;
 }) {
-  const theme = useHtmlRenderTheme();
+  const renderTheme = useHtmlRenderTheme();
+  const theme = props.translucent
+    ? {
+        ...renderTheme,
+        variables: {
+          ...renderTheme.variables,
+          "--background": `color-mix(in srgb, ${renderTheme.variables["--background"]} 86%, transparent)`,
+        },
+      }
+    : renderTheme;
   const [selection, setSelection] = useState<ReturnType<typeof readHtmlRenderSelection>>(null);
   const tooLong = selection && selection.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH;
   const menuRef = useRef<HTMLDivElement>(null);

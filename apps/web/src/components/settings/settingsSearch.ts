@@ -1,3 +1,4 @@
+import { customSettingsSearch } from "./customSettingsSearch";
 import { HOSTED_APP_CHANNEL } from "~/branding";
 import { isElectron } from "~/env";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
@@ -18,6 +19,7 @@ import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import type { MessageResolver } from "../../i18n/messages";
 import { commandLabel } from "./KeybindingsSettings.logic";
 import type { ResolvedSettingsScope } from "./settingsScope";
+import { desktopCapabilities, isCustomDesktopFrontend } from "../../customDesktopFrontend";
 
 export type SettingsPath =
   | "/settings/projects"
@@ -25,6 +27,7 @@ export type SettingsPath =
   | "/settings/diagnostics"
   | "/settings/voice"
   | "/settings/appearance"
+  | "/settings/custom"
   | "/settings/chat"
   | "/settings/diffs"
   | "/settings/keybindings"
@@ -64,6 +67,8 @@ export interface SettingsSearchItem {
   readonly desktopOnly?: boolean;
   readonly macOnly?: boolean;
   readonly nonMacOnly?: boolean;
+  readonly customDesktopFrontendOnly?: boolean;
+  readonly glossOnly?: boolean;
   readonly windowsOnly?: boolean;
   readonly releaseChannelOnly?: boolean;
   readonly secretProvidersOnly?: boolean;
@@ -108,6 +113,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/projects": msg("Projects"),
   "/settings/general": msg("General"),
   "/settings/appearance": msg("Appearance"),
+  "/settings/custom": msg("Custom"),
   "/settings/chat": msg("Chat"),
   "/settings/diffs": msg("Diffs & pull requests"),
   "/settings/keybindings": msg("Keybindings"),
@@ -153,6 +159,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     paths: [
       "/settings/general",
       "/settings/appearance",
+      ...(isCustomDesktopFrontend ? ["/settings/custom" as const] : []),
       "/settings/chat",
       "/settings/diffs",
       "/settings/keybindings",
@@ -377,6 +384,7 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("Colors & themes"), msg("appearance colors palette custom import")],
     targetId: "appearance",
   },
+  ...customSettingsSearch,
   {
     // Prefixed because the slider control already owns the `appearance-contrast` id.
     id: "setting-appearance-contrast",
@@ -1830,6 +1838,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/general": null,
   "/settings/voice": null,
   "/settings/appearance": null,
+  "/settings/custom": null,
   "/settings/chat": null,
   "/settings/diffs": null,
   "/settings/snap-shot": null,
@@ -1866,6 +1875,7 @@ const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
 // Section anchors that moved but are not search results themselves.
 const MOVED_SECTION_ANCHORS: ReadonlyMap<string, SettingsPath> = new Map([
   ["authorized-clients", "/settings/access"],
+  ["custom-mac-appearance", "/settings/custom"],
   ["text-generation", "/settings/threads"],
   ["about", "/settings/about"],
 ]);
@@ -2003,6 +2013,8 @@ export function settingsForThisPlatform(
       (!item.releaseChannelOnly || isElectron || HOSTED_APP_CHANNEL !== null) &&
       (!item.macOnly || isMacPlatform(platform)) &&
       (!item.nonMacOnly || !isMacPlatform(platform)) &&
+      (!item.glossOnly || desktopCapabilities.gloss) &&
+      (!item.customDesktopFrontendOnly || isCustomDesktopFrontend) &&
       (!item.windowsOnly || isWindowsPlatform(platform)),
   );
 }

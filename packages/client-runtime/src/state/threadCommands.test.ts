@@ -103,6 +103,7 @@ const SNAPSHOT: OrchestrationV2ShellSnapshot = {
 let randomCalls = 0;
 
 const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (options?: {
+  readonly defaultStopScope?: "agent" | "tree";
   readonly loadEarlier?: () => Effect.Effect<ThreadHistoryController.ThreadHistoryLoadEarlierResult>;
   readonly reconcilePendingWork?: (threadId: ThreadId) => Effect.Effect<void>;
   readonly connected?: boolean;
@@ -120,6 +121,7 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
   }>();
   const reconciled = yield* Queue.unbounded<ThreadId>();
   const liveSession = Option.some({
+    initialConfig: Effect.succeed({ environment: { capabilities: { threadStop: true } } }),
     client: {
       [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) =>
         Effect.gen(function* () {
@@ -225,7 +227,12 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
       ),
     ),
   );
-  const commands = createThreadEnvironmentAtoms(runtime, snapshotAtom, history);
+  const commands = createThreadEnvironmentAtoms(
+    runtime,
+    snapshotAtom,
+    history,
+    options?.defaultStopScope,
+  );
   const visibleAtom = commands.snapshotAtom(ENVIRONMENT_ID);
   registry.mount(visibleAtom);
   const pendingSyncAtom = commands.pendingSyncAtom(ENVIRONMENT_ID);
@@ -320,6 +327,31 @@ describe("history loading", () => {
 });
 
 describe("interrupt turn", () => {
+  it.effect(
+    "keeps delegated agents running by default when configured and allows an explicit tree stop",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ defaultStopScope: "agent" });
+        for (const scope of [undefined, "tree"] as const) {
+          const stop = yield* Effect.forkChild(
+            h.commands.interruptTurn.run(h.registry, {
+              environmentId: ENVIRONMENT_ID,
+              input: { threadId: THREAD_ID, ...(scope ? { stopScope: scope } : {}) },
+            }),
+          );
+          const request = yield* Queue.take(h.requests);
+          expect(request.command).toEqual({
+            type: "thread.stop",
+            threadId: THREAD_ID,
+            commandId: expect.any(String),
+            ...(scope ? {} : { stopDelegatedTasks: false }),
+          });
+          yield* Deferred.succeed(request.reply, { sequence: 1 });
+          yield* Fiber.join(stop);
+        }
+      }),
+  );
+
   // A stale cached item has nothing left to interrupt, so the server can reject Stop.
   it.effect("reconciles pending work when the server rejects the interrupt", () =>
     Effect.gen(function* () {

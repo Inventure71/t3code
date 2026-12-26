@@ -12,6 +12,7 @@ import {
   PersistedComposerImageAttachment,
 } from "./composerDraftStore";
 import { removeInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import type { StashScope } from "./customFrontendPreferences";
 import { createMemoryStorage, type StateStorage } from "./lib/storage";
 
 export const PROMPT_STASH_STORAGE_KEY = "t3code:prompt-stash:v2";
@@ -25,6 +26,9 @@ export const MAX_STASH_ENTRY_ATTACHMENT_CHARS = 2_700_000;
 
 const StashEntrySchema = Schema.Struct({
   id: Schema.String,
+  projectKey: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  sourceThreadKey: Schema.optionalKey(Schema.String),
+  groupId: Schema.optionalKey(Schema.String),
   createdAt: Schema.String,
   prompt: Schema.String,
   secretEnvironmentId: Schema.optionalKey(EnvironmentId),
@@ -37,8 +41,36 @@ const StashEntrySchema = Schema.Struct({
 });
 export type PromptStashEntry = typeof StashEntrySchema.Type;
 
+export function entriesForProject(
+  entries: readonly PromptStashEntry[],
+  projectKey: string | null,
+): PromptStashEntry[] {
+  return [
+    ...entries.filter((entry) => entry.projectKey === projectKey),
+    ...entries.filter((entry) => entry.projectKey === undefined),
+  ];
+}
+
+export function entriesForStashScope(
+  entries: readonly PromptStashEntry[],
+  scope: StashScope,
+  projectKey: string | null,
+  groupId: string | undefined,
+  targetKey?: string,
+): readonly PromptStashEntry[] {
+  if (scope === "thread") {
+    return targetKey ? entries.filter((entry) => entry.sourceThreadKey === targetKey) : [];
+  }
+  if (scope === "all") return entries;
+  if (scope === "group" && groupId !== undefined) {
+    return entries.filter((entry) => entry.groupId === groupId);
+  }
+  return entriesForProject(entries, projectKey);
+}
+
 const PersistedPromptStashState = Schema.Struct({
   entries: Schema.Array(StashEntrySchema),
+  legacyMerged: Schema.optionalKey(Schema.Boolean),
 });
 type PersistedPromptStashState = typeof PersistedPromptStashState.Type;
 
@@ -100,6 +132,7 @@ const { storage: baseStashStorage, durable: storageIsDurable } = resolveBaseStor
 const unpersistedFinalizedEntryIds = new Set<string>();
 // Locally synthesized orphan entries stay in memory only so they never overwrite storage.
 const orphanedEntries = new Map<string, PromptStashEntry>();
+let hasMergedLegacy = false;
 
 // A Web Lock is released when its tab closes or crashes, so other tabs can tell an image that
 // is still being encoded from one whose encoder is gone. The lock is requested asynchronously,
@@ -171,9 +204,16 @@ function persistEntries(entries: ReadonlyArray<PromptStashEntry>): {
       PROMPT_STASH_STORAGE_KEY,
       JSON.stringify({
         version: PROMPT_STASH_STORAGE_VERSION,
-        state: { entries: persisted },
+        state: { entries: persisted, ...(hasMergedLegacy ? { legacyMerged: true } : {}) },
       }),
     );
+    if (hasMergedLegacy && storageIsDurable) {
+      try {
+        baseStashStorage.removeItem(LEGACY_PROMPT_STASH_STORAGE_KEY);
+      } catch {
+        // The v2 marker also prevents imports when the old key cannot be removed.
+      }
+    }
     unpersistedFinalizedEntryIds.clear();
     return { written: true, durable: storageIsDurable };
   } catch (error) {
@@ -183,17 +223,33 @@ function persistEntries(entries: ReadonlyArray<PromptStashEntry>): {
 }
 
 function readStoredEntries(): ReadonlyArray<PromptStashEntry> | null {
+  let persisted: PersistedPromptStashState | null = null;
+  let hasCurrentData: boolean;
   try {
     const raw = baseStashStorage.getItem(PROMPT_STASH_STORAGE_KEY);
-    if (raw === null) return [];
-    if (typeof raw !== "string" || raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    const state = (parsed as { state?: unknown } | null)?.state;
-    if (!state) return null;
-    return decodePersistedPromptStashState(state).entries;
+    hasCurrentData = raw !== null;
+    if (typeof raw === "string" && raw.length > 0) {
+      const parsed: unknown = JSON.parse(raw);
+      persisted = decodePersistedPromptStashState((parsed as { state?: unknown } | null)?.state);
+    }
   } catch {
     return null;
   }
+  hasMergedLegacy = persisted?.legacyMerged === true;
+  if (!hasMergedLegacy) {
+    try {
+      const raw = baseStashStorage.getItem(LEGACY_PROMPT_STASH_STORAGE_KEY);
+      if (typeof raw === "string" && raw.length > 0) {
+        const merged = mergeLegacyStashes(persisted?.entries ?? [], JSON.parse(raw));
+        hasMergedLegacy = true;
+        return merged;
+      }
+    } catch {
+      // Retain unreadable legacy data for recovery.
+      return persisted?.entries ?? null;
+    }
+  }
+  return persisted?.entries ?? (hasCurrentData ? null : []);
 }
 
 /**
@@ -327,10 +383,34 @@ export const usePromptStashStore = create<PromptStashStoreState>()((set, get) =>
   },
 }));
 
+const decodeLegacyStash = Schema.decodeUnknownSync(
+  Schema.Struct({
+    state: Schema.Struct({
+      queuesByScopeKey: Schema.Record(Schema.String, Schema.Array(StashEntrySchema)),
+    }),
+  }),
+);
+
+export function mergeLegacyStashes(
+  current: readonly PromptStashEntry[],
+  legacy: unknown,
+): readonly PromptStashEntry[] {
+  const { state } = decodeLegacyStash(legacy);
+  const known = new Set(current.map((entry) => entry.id));
+  const recovered = Object.values(state.queuesByScopeKey).flatMap((queue) =>
+    queue.filter((entry) => {
+      if (known.has(entry.id)) return false;
+      known.add(entry.id);
+      return true;
+    }),
+  );
+  return [...current, ...recovered.map(clearOrphanedPendingImages)].sort((a, b) =>
+    b.createdAt.localeCompare(a.createdAt),
+  );
+}
+
 {
-  try {
-    baseStashStorage.removeItem(LEGACY_PROMPT_STASH_STORAGE_KEY);
-  } catch {}
+  // readStoredEntries imports older stashes before persistEntries retires the legacy key.
   usePromptStashStore.subscribe(({ entries }) => {
     for (const entry of entries) {
       if (entry.pendingImageCount && !releaseOwnEncoding.has(entry.id)) {

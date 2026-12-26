@@ -1,3 +1,4 @@
+import "../../index.css";
 import { StrictMode } from "react";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -9,6 +10,11 @@ import { PopoverCreateHandle } from "../ui/popover";
 import { ChatCanvasContext } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout } from "./chatCanvasLayout";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
+
+vi.mock(import("../../customDesktopFrontend"), () => ({
+  isCustomDesktopFrontend: true,
+  desktopCapabilities: { custom: true, gloss: true },
+}));
 
 vi.mock(import("~/state/query"), async (original) => ({
   ...(await original()),
@@ -40,6 +46,7 @@ function Card({
   automationRows = 0,
   serverOverflowRows = 0,
   issueListRows = 0,
+  onFrame,
 }: {
   threadRef: ScopedThreadRef;
   inline: boolean;
@@ -52,6 +59,7 @@ function Card({
   serverOverflowRows?: number;
   /** Rows of 100px that expanded linked issues add, which density ignores. */
   issueListRows?: number;
+  onFrame?: (height: number) => void;
 }) {
   return (
     // The web root renders in StrictMode, which re-runs ref callbacks on every mount.
@@ -72,11 +80,21 @@ function Card({
           threadRef={threadRef}
           anchor={fixture.anchor}
           handle={fixture.handle}
-          contentKey={String(rows)}
+          contentKey="settings"
         >
           {(density) => (
             <>
-              <p style={{ height: density === "full" ? rows * 100 : 50 }}>
+              <p
+                ref={
+                  onFrame
+                    ? (element) => {
+                        const frame = element?.closest("[data-thread-details-card]");
+                        if (frame) onFrame(frame.getBoundingClientRect().height);
+                      }
+                    : undefined
+                }
+                style={{ height: density === "full" ? rows * 100 : 50 }}
+              >
                 Details for {threadRef.threadId}
               </p>
               <button type="button" aria-roledescription="sortable" aria-pressed="false">
@@ -113,4 +131,29 @@ it("reopens after a normal close", async () => {
   await expect.element(page.getByText("Details for thread-b")).not.toBeInTheDocument();
   await setOpen(true);
   await expect.element(page.getByText("Details for thread-b")).toBeVisible();
+});
+
+it("keeps the incoming details frame stable when late content requires a compact layout", async () => {
+  using fixture = setup();
+  const threadA = { ...threadB, threadId: ThreadId.make("thread-a") };
+  useRightPanelStore.getState().setThreadPanelOpen(threadA, "inline", true);
+  useRightPanelStore.getState().setThreadPanelOpen(threadB, "inline", true);
+  await using screen = await render(<Card threadRef={threadA} inline fixture={fixture} />);
+  await screen.rerender(<Card threadRef={threadB} inline fixture={fixture} />);
+  const frame = screen.container.querySelector("[data-thread-details-card]")!;
+  const before = frame.getBoundingClientRect().height;
+  const candidateHeights: number[] = [];
+  await screen.rerender(
+    <Card
+      threadRef={threadB}
+      inline
+      fixture={fixture}
+      rows={7}
+      onFrame={(height) => candidateHeights.push(height)}
+    />,
+  );
+  await vi.waitFor(() => {
+    expect(frame.getBoundingClientRect().height).toBe(before - 50);
+  });
+  expect(Math.max(...candidateHeights)).toBe(before);
 });

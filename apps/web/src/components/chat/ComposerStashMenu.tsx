@@ -3,8 +3,9 @@ import { composerModelMentionsToPlainText } from "@t3tools/client-runtime/compos
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import { mSource, msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
-import { BookmarkIcon, FileIcon, FileTextIcon } from "lucide-react";
+import { BookmarkIcon, ChevronDownIcon, FileIcon, FileTextIcon } from "lucide-react";
 import { memo, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
+import { parseScopedProjectKey } from "@t3tools/client-runtime/environment";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
@@ -14,7 +15,12 @@ import type { MessageResolver } from "~/i18n/messages";
 import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
 import { markdownProseDirection, type TextDirection } from "~/textDirection";
+import { STASH_SCOPES, type StashScope } from "../../customFrontendPreferences";
 import { type PromptStashEntry } from "../../promptStashStore";
+import { useProject } from "../../state/entities";
+import { ProjectFavicon } from "../ProjectFavicon";
+import { Button } from "../ui/button";
+import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { ComposerBanner } from "./ComposerBanner";
 import { modelMentionKey, modelMentionKeysAtom } from "./ModelMentionChip";
 
@@ -69,6 +75,7 @@ export function stashEntrySnippet(
   entry: PromptStashEntry,
   resolve: MessageResolver = mSource,
   modelKeys: ReadonlySet<string> = NO_MODEL_KEYS,
+  full = false,
 ): { readonly text: string; readonly direction: TextDirection | undefined } {
   // Only a model the composer draws as a chip reads as its slug, as in the thread's title.
   const lines = assistantCitationsToPlainText(
@@ -79,18 +86,18 @@ export function stashEntrySnippet(
       (_source, { instanceId, model }) =>
         modelKeys.has(modelMentionKey(instanceId, model)) ? model : undefined,
     ),
-  )
-    .trim()
-    .replace(/\s+/g, (space) => (/[\r\n]/.test(space) ? "\n" : " "));
-  if (lines.length > 0) {
-    const trimmed = lines.replaceAll("\n", " ");
+  ).trim();
+  if (full && lines.length > 0) return { text: lines, direction: markdownProseDirection(lines) };
+  const normalized = lines.replace(/\s+/g, (space) => (/[\r\n]/.test(space) ? "\n" : " "));
+  if (normalized.length > 0) {
+    const trimmed = normalized.replaceAll("\n", " ");
     if (trimmed.length <= SNIPPET_MAX_CHARS) {
-      return { text: trimmed, direction: markdownProseDirection(lines, { flatten: true }) };
+      return { text: trimmed, direction: markdownProseDirection(normalized, { flatten: true }) };
     }
     const end = graphemePrefix(trimmed, SNIPPET_MAX_CHARS).length;
     return {
       text: `${trimmed.slice(0, end).trimEnd()}…`,
-      direction: markdownProseDirection(lines.slice(0, end), { flatten: true }),
+      direction: markdownProseDirection(normalized.slice(0, end), { flatten: true }),
     };
   }
   const text = stashAttachmentSummary(entry, resolve);
@@ -137,22 +144,46 @@ function stashAttachmentSummary(entry: PromptStashEntry, resolve: MessageResolve
       );
 }
 
+function StashEntryProjectIcon({ projectKey }: { projectKey: PromptStashEntry["projectKey"] }) {
+  const project = useProject(projectKey ? parseScopedProjectKey(projectKey) : null);
+  return project ? <ProjectFavicon project={project} /> : <FileTextIcon />;
+}
+
 /** Window capture gives the open menu priority over composer key handlers. */
 export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
   environmentId?: EnvironmentId | null;
   entries: ReadonlyArray<PromptStashEntry>;
+  preview?: "first" | "last" | undefined;
   stashShortcutLabel: string | null;
+  scopePicker?:
+    | {
+        counts: Readonly<Record<StashScope, number>>;
+        value: StashScope;
+        onChange: (scope: StashScope) => void;
+      }
+    | undefined;
   composerFormRef: RefObject<HTMLFormElement | null>;
   onRestore: (entry: PromptStashEntry) => void;
   onDelete: (entry: PromptStashEntry) => void;
   onClose: () => void;
 }) {
-  const { entries, stashShortcutLabel, composerFormRef, onRestore, onDelete, onClose } = props;
+  const {
+    entries,
+    preview,
+    stashShortcutLabel,
+    scopePicker,
+    composerFormRef,
+    onRestore,
+    onDelete,
+    onClose,
+  } = props;
   const modelKeys = useAtomValue(modelMentionKeysAtom(props.environmentId ?? ""));
   const view = useOwnerWindow();
   const gt = useGT();
   const m = useMessages();
-  const [highlightedId, setHighlightedId] = useState<string | null>(entries[0]?.id ?? null);
+  const [highlightedId, setHighlightedId] = useState<string | null>(
+    () => entries.at(preview === "last" ? -1 : 0)?.id ?? null,
+  );
 
   const highlightedEntry = entries.find((entry) => entry.id === highlightedId) ?? entries[0];
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -197,16 +228,24 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
     ) {
       return;
     }
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    if (target.closest("[data-stash-scope-picker]")) return;
+    const horizontal = event.key === "ArrowLeft" || event.key === "ArrowRight";
+    const vertical = event.key === "ArrowDown" || event.key === "ArrowUp";
+    if (preview && vertical) {
+      onClose();
+      return;
+    }
+    if (vertical || (horizontal && preview)) {
       if (entries.length === 0) return;
       if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return;
       event.preventDefault();
       event.stopPropagation();
       const currentIndex = entries.findIndex((entry) => entry.id === highlightedEntry?.id);
-      const offset = event.key === "ArrowDown" ? 1 : -1;
+      const offset = event.key === "ArrowDown" || event.key === "ArrowLeft" ? 1 : -1;
       const normalizedIndex = currentIndex >= 0 ? currentIndex : offset === 1 ? -1 : 0;
       const nextIndex = (normalizedIndex + offset + entries.length) % entries.length;
       setHighlightedId(entries[nextIndex]?.id ?? null);
+      if (preview) return;
       const nextButton =
         drawer.querySelectorAll<HTMLButtonElement>("[data-stash-restore]")[nextIndex];
       nextButton?.scrollIntoView({ block: "nearest" });
@@ -238,6 +277,7 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
       onRestore(highlightedEntry);
       return;
     }
+    if (preview) return;
     if (
       event.key === "Backspace" &&
       (event.metaKey || event.ctrlKey) &&
@@ -285,8 +325,35 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
       view.document.removeEventListener("pointerdown", onPointerDown, true);
       view.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [view]);
+  }, [view, composerFormRef]);
 
+  if (preview && highlightedEntry) {
+    const { text, direction } = stashEntrySnippet(highlightedEntry, m, modelKeys, true);
+    return (
+      <ComposerBanner.Root ref={drawerRef} tabIndex={-1} data-composer-stash-drawer="true">
+        <div className="flex items-start gap-2 px-2 py-1 text-sm" aria-live="polite">
+          <BookmarkIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          <button
+            type="button"
+            key={highlightedEntry.id}
+            className="max-h-28 min-w-0 flex-1 overflow-y-auto text-start whitespace-pre-wrap wrap-anywhere"
+            data-stash-restore={highlightedEntry.id}
+            dir={direction}
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => onRestore(highlightedEntry)}
+          >
+            {text}
+          </button>
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+            ← {entries.indexOf(highlightedEntry) + 1} / {entries.length} →
+          </span>
+          <Button size="icon-xs" variant="ghost" aria-label={gt`Close stash`} onClick={onClose}>
+            <ChevronDownIcon />
+          </Button>
+        </div>
+      </ComposerBanner.Root>
+    );
+  }
   return (
     <ComposerBanner.Root
       ref={drawerRef}
@@ -294,24 +361,72 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
       className="flex min-h-0 flex-col focus:outline-none after:shrink-0"
       data-composer-stash-drawer="true"
     >
-      <ComposerBanner.Row
-        render={<button type="button" />}
-        aria-label={gt`Close stash`}
-        aria-expanded="true"
-        onPointerDown={(event) => event.preventDefault()}
-        onClick={onClose}
-      >
-        <ComposerBanner.Icon>
-          <BookmarkIcon />
-        </ComposerBanner.Icon>
-        <ComposerBanner.Content className="text-muted-foreground">
-          {gt({ context: "noun, saved prompts set aside for later" })`Stash`}
-        </ComposerBanner.Content>
-        <ComposerBanner.Actions>
-          <ComposerBanner.Count>{entries.length}</ComposerBanner.Count>
-          <ComposerBanner.ToggleIcon expanded />
-        </ComposerBanner.Actions>
-      </ComposerBanner.Row>
+      {scopePicker ? (
+        <ComposerBanner.Row className="mb-1 min-h-0 gap-x-0 border-b border-border/50 pb-1">
+          <ComposerBanner.Content>
+            <ToggleGroup
+              render={<span />}
+              size="segmented-compact"
+              aria-label={gt`Prompt stash scope`}
+              data-stash-scope-picker
+              value={[scopePicker.value]}
+              className="max-w-full flex-wrap"
+              onValueChange={(values) => {
+                const nextScope = STASH_SCOPES.find((scope) => scope === values[0]);
+                if (nextScope) scopePicker.onChange(nextScope);
+              }}
+            >
+              <ToggleGroupItem value="thread">
+                <T>Thread stashes</T>{" "}
+                <span className="opacity-75 tabular-nums">{scopePicker.counts.thread}</span>
+              </ToggleGroupItem>
+              <ToggleGroupItem value="group">
+                <T>Group stashes</T>{" "}
+                <span className="opacity-75 tabular-nums">{scopePicker.counts.group}</span>
+              </ToggleGroupItem>
+              <ToggleGroupItem value="project">
+                <T>Project stashes</T>{" "}
+                <span className="opacity-75 tabular-nums">{scopePicker.counts.project}</span>
+              </ToggleGroupItem>
+              <ToggleGroupItem value="all">
+                <T>All stashes</T>{" "}
+                <span className="opacity-75 tabular-nums">{scopePicker.counts.all}</span>
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </ComposerBanner.Content>
+          <ComposerBanner.Actions>
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label={gt`Close stash`}
+              aria-expanded="true"
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={onClose}
+            >
+              <ChevronDownIcon className="size-3.5" />
+            </Button>
+          </ComposerBanner.Actions>
+        </ComposerBanner.Row>
+      ) : (
+        <ComposerBanner.Row
+          render={<button type="button" />}
+          aria-label={gt`Close stash`}
+          aria-expanded="true"
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={onClose}
+        >
+          <ComposerBanner.Icon>
+            <BookmarkIcon />
+          </ComposerBanner.Icon>
+          <ComposerBanner.Content className="text-muted-foreground">
+            {gt({ context: "noun, saved prompts set aside for later" })`Stash`}
+          </ComposerBanner.Content>
+          <ComposerBanner.Actions>
+            <ComposerBanner.Count>{entries.length}</ComposerBanner.Count>
+            <ComposerBanner.ToggleIcon expanded />
+          </ComposerBanner.Actions>
+        </ComposerBanner.Row>
+      )}
       <ComposerBanner.Scroll className="flex flex-col">
         <ComposerBanner.Children render={<ul role="list" />} aria-label={gt`Stashed prompts`}>
           {entries.length === 0 ? (
@@ -331,12 +446,12 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
               </ComposerBanner.Content>
             </ComposerBanner.Row>
           ) : (
-            entries.map((entry) => {
+            entries.flatMap((entry, index) => {
               const { text: snippet, direction } = stashEntrySnippet(entry, m, modelKeys);
-              return (
+              const row = (
                 <ComposerBanner.Row
-                  render={<li />}
                   key={entry.id}
+                  render={<li />}
                   data-stash-entry={entry.id}
                   data-highlighted={highlightedEntry?.id === entry.id || undefined}
                   className={cn(
@@ -350,7 +465,11 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
                   onFocus={() => setHighlightedId(entry.id)}
                 >
                   <ComposerBanner.Icon>
-                    <FileTextIcon />
+                    {scopePicker ? (
+                      <StashEntryProjectIcon projectKey={entry.projectKey} />
+                    ) : (
+                      <FileTextIcon />
+                    )}
                   </ComposerBanner.Icon>
                   <ComposerBanner.Content>
                     <button
@@ -421,6 +540,19 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
                   </ComposerBanner.Actions>
                 </ComposerBanner.Row>
               );
+              if (
+                scopePicker?.value === "all" ||
+                entry.projectKey !== undefined ||
+                (index > 0 && entries[index - 1]?.projectKey === undefined)
+              ) {
+                return [row];
+              }
+              return [
+                <li key="unassigned" className="px-3 py-1 text-xs font-medium text-secondary-label">
+                  <T>Unassigned</T>
+                </li>,
+                row,
+              ];
             })
           )}
         </ComposerBanner.Children>

@@ -1,3 +1,4 @@
+import { blockDuringLockdown } from "../customFocus";
 import {
   scopedProjectKey,
   scopeProjectRef,
@@ -121,6 +122,7 @@ export function createNewThreadHandler(router: AnyRouter) {
       group?: ThreadGroup;
     },
   ): Promise<{ draftId: DraftId; threadId: ThreadId } | null> => {
+    if (blockDuringLockdown()) return Promise.resolve(null);
     const projects = readProjects();
     const projectGroupingSettings = selectProjectGroupingSettings(getClientSettings());
     // Read at call time; status pushes replace the config map and would recreate every sidebar handler.

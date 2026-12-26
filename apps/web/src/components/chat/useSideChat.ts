@@ -1,4 +1,5 @@
 import { useMessages, msg } from "gt-react";
+import { blockDuringLockdown, useLockdown } from "../../customFocus";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -61,6 +62,7 @@ export function useSideChat(input: {
   readonly onError: (message: string) => void;
 }) {
   const m = useMessages();
+  const pinned = useLockdown();
   const pendingRef = useRef(false);
   const confirmSideChatTurn = useAtomCommand(threadEnvironment.confirmSideChatTurn, {
     reportFailure: false,
@@ -219,17 +221,17 @@ export function useSideChat(input: {
   };
   const begin = async (content: SideChatStart) => {
     const { threadRef } = input;
-    if (!threadRef || pendingRef.current) return false;
+    if (!threadRef || pendingRef.current || blockDuringLockdown()) return false;
     pendingRef.current = true;
     return start(threadRef, content, startPanelOpen()).finally(() => {
       pendingRef.current = false;
     });
   };
   return {
-    available: input.threadRef !== null,
+    available: !pinned && input.threadRef !== null,
     open: useStableCallback((message?: SideChatMessage) => begin(message ? { message } : {})),
     openDraft: useStableCallback((draft: string) => {
-      if (!input.threadRef || pendingRef.current) return false;
+      if (!input.threadRef || pendingRef.current || blockDuringLockdown()) return false;
       void begin({ draft });
       return true;
     }),

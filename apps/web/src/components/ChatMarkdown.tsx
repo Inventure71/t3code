@@ -269,10 +269,20 @@ import {
   nodeToPlainText,
 } from "./chat/MarkdownCodeBlock.logic";
 import { reportMarkdownActionFailure } from "./chat/markdownActionFailure";
+import { GlossFeedbackEditor } from "./chat/GlossFeedbackEditor";
+import { useGlossCorrections } from "../markdown/useGlossCorrections";
+import {
+  presentMarkdown,
+  useGlossPresentation,
+  type Presentation,
+} from "../markdown/formatterPresentation";
 
 const isAssetNotFoundError = Schema.is(AssetWorkspaceAssetNotFoundError);
 
 interface ChatMarkdownProps {
+  formatterPresentation?: boolean;
+  glossReplyId?: string | undefined;
+  glossPreview?: Presentation;
   renderInsights?: boolean;
   speechOffsets?: boolean;
   previewMarkdownFences?: boolean;
@@ -1432,6 +1442,7 @@ const ChatMarkdownRendererContext = React.createContext<
 
 // Isolate streamed source text from the renderer context; only offset-based renderers need it.
 const ChatMarkdownTextContext = React.createContext("");
+const FormatterContext = React.createContext<Presentation | null>(null);
 
 // A quote card is a block. These say nothing else shares its paragraph or list item on that side.
 const LIST_MARKER = String.raw`(?:[-*+]|\d+[.)])[ \t]+`;
@@ -2451,11 +2462,17 @@ type ChatMarkdownComponentState = ReturnType<typeof useChatMarkdownState>["compo
 
 // Paragraphs and list items turn skill and model mentions in their text into chips, except in
 // code and links, as SkillInlineText does.
+function markdownTextHasChip(value: string, skills: ReadonlyArray<ProviderMentionSkill>): boolean {
+  return (
+    (skills.length > 0 && !matchInlineSkills(value, skills).next().done) ||
+    collectComposerModelMentions(value).length > 0
+  );
+}
+
 function hastTextHasChip(node: HastElement, skills: ReadonlyArray<ProviderMentionSkill>): boolean {
   return node.children.some((child) =>
     child.type === "text"
-      ? (skills.length > 0 && !matchInlineSkills(child.value, skills).next().done) ||
-        collectComposerModelMentions(child.value).length > 0
+      ? markdownTextHasChip(child.value, skills)
       : child.type === "element" &&
         child.tagName !== "code" &&
         child.tagName !== "a" &&
@@ -2577,10 +2594,18 @@ const MarkdownSource = memo(function MarkdownSource({
     if (cache) render.remember(entry);
   }, [render, entry, cache]);
   const islandState = use(ChatMarkdownRendererContext);
+  const formatter = use(FormatterContext);
+  const tree = presentMarkdown(
+    text,
+    offset,
+    entry.tree,
+    formatter,
+    (value) => !markdownTextHasChip(value, islandState?.skills ?? []),
+  );
   return (
     <ChatMarkdownTextContext value={text}>
       {islandState
-        ? renderHastWithIslands(entry.tree, markdownIslandOptions(islandState))
+        ? renderHastWithIslands(tree, markdownIslandOptions(islandState))
         : render.element(entry)}
     </ChatMarkdownTextContext>
   );
@@ -2634,6 +2659,9 @@ function ChatMarkdown({
   extensions = NO_EXTENSIONS,
   renderInsights = false,
   speechOffsets = false,
+  formatterPresentation = false,
+  glossReplyId,
+  glossPreview,
   ...props
 }: ChatMarkdownProps) {
   const { isStreaming, streamingId } = props;
@@ -2661,6 +2689,12 @@ function ChatMarkdown({
       canSplitStreamingBlocks ? streamingBlocks : undefined,
     );
   const searching = use(MarkdownFindContext);
+  const presentation = useGlossPresentation(
+    text,
+    formatterPresentation && !isStreaming && !glossPreview,
+    extensions.userMessage === true,
+  );
+  const corrections = useGlossCorrections(glossReplyId, presentation, markdownRef);
   const Root = inline ? "span" : "div";
   const bindMarkdownRef = (node: HTMLElement | null) => {
     markdownRef.current = node;
@@ -2708,26 +2742,54 @@ function ChatMarkdown({
     ]
   );
 
-  return (
-    <Root
-      ref={bindMarkdownRef}
-      className={cn(
-        "chat-markdown w-full min-w-0 [overflow-wrap:anywhere] [word-break:break-word]",
-        !inline &&
-          "text-sm leading-relaxed text-foreground/[calc(90%+var(--appearance-contrast-boost)/10)]",
-        className,
-      )}
-      data-streaming={
-        componentState.isStreaming && (!remounted || text !== textAtMount) ? "" : undefined
-      }
-      onCopy={handleCopy}
-      onDoubleClick={selectInlineCode}
+  // Share the original parsed blocks, renderer options and typography. Only the
+  // reading overlay changes in the editor, even for replies completed in chunks.
+  const bodyClassName = cn(
+    "chat-markdown w-full min-w-0 [overflow-wrap:anywhere] [word-break:break-word]",
+    !inline &&
+      "text-sm leading-relaxed text-foreground/[calc(90%+var(--appearance-contrast-boost)/10)]",
+    className,
+  );
+  const renderBody = (view: Presentation | null, preview = false) => (
+    <ChatMarkdownRendererContext
+      value={preview ? { ...componentState, onTaskListChange: undefined } : componentState}
     >
-      <ChatMarkdownRendererContext value={componentState}>{sources}</ChatMarkdownRendererContext>
-      {localMediaPreview ? (
-        <ExpandedImageDialog preview={localMediaPreview} onClose={closeLocalMediaPreview} />
-      ) : null}
-    </Root>
+      <FormatterContext value={view}>{sources}</FormatterContext>
+    </ChatMarkdownRendererContext>
+  );
+
+  return (
+    <>
+      <Root
+        ref={bindMarkdownRef}
+        data-gloss-reply={corrections.available ? glossReplyId : undefined}
+        data-gloss-revision={corrections.revision}
+        className={bodyClassName}
+        data-streaming={
+          componentState.isStreaming && (!remounted || text !== textAtMount) ? "" : undefined
+        }
+        onCopy={handleCopy}
+        onDoubleClick={selectInlineCode}
+      >
+        {renderBody(glossPreview ?? corrections.view)}
+        {localMediaPreview ? (
+          <ExpandedImageDialog preview={localMediaPreview} onClose={closeLocalMediaPreview} />
+        ) : null}
+      </Root>
+      {corrections.draft && props.threadRef && (
+        <GlossFeedbackEditor
+          draft={corrections.draft}
+          environmentId={props.threadRef.environmentId}
+          close={corrections.close}
+          commit={corrections.commit}
+          renderPreview={(view) => (
+            <Root className={bodyClassName} onCopy={handleCopy}>
+              {renderBody(view, true)}
+            </Root>
+          )}
+        />
+      )}
+    </>
   );
 }
 

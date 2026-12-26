@@ -1,3 +1,5 @@
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { isCustomDesktopFrontend } from "../../customDesktopFrontend";
 import { copySnapshot } from "./copySnapshot";
 import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
@@ -554,6 +556,7 @@ export interface ChatComposerProps {
   bannerItems: readonly ComposerBannerStackItem[];
   /** The Scroll to end button is showing just above the composer, where the level pill floats. */
   scrollToEndShown?: boolean;
+  contextPercent?: number | null;
   resumeCompactionTokens: number | null;
   keepFullHistory: boolean;
   onToggleKeepFullHistory: () => void;
@@ -3198,7 +3201,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   useLayoutEffect(() => {
     submitComposerRef.current = (mode, intent, options) =>
       submitComposerStable(undefined, mode, intent, options);
-  }, [submitComposerStable]);
+  }, [submitComposerRef, submitComposerStable]);
   useDictationSubmissionShortcut({
     enabled: voiceInputActive && !speechInput.preparing,
     onKeyDown: (event) => {
@@ -3413,6 +3416,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   const {
     stashQueue,
+    stashPreview,
+    onStashArrow,
+    stashBadgeCount,
+    stashBadgeCounts,
+    stashScopePicker,
     isStashMenuOpen,
     closeStashMenu,
     stashPulseKey,
@@ -3422,6 +3430,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   } = useComposerStash({
     environmentId,
     linkedEnvironments,
+    activeProjectId: activeThread?.projectId ?? activeProjectId,
+    activeGroupId: activeThread?.group?.id,
     composerDraftTarget,
     promptRef,
     readAttachmentDraft: () => ({
@@ -5063,6 +5073,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerForm = (
     <form
       ref={composerFormRef}
+      onKeyDownCapture={onStashArrow}
       onSubmit={submitComposerStable}
       onKeyDown={(event) => {
         if (
@@ -5163,7 +5174,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           ) : null}
         </ComposerBanner.Column>
         <ComposerStashBadge
-          count={stashQueue.length}
+          count={stashBadgeCount}
+          scopeCounts={stashBadgeCounts}
           menuOpen={isStashMenuOpen}
           pulseKey={stashPulseKey}
           onToggleMenu={toggleStashMenuStable}
@@ -5300,6 +5312,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     environmentId={environmentId}
                     composerFormRef={composerFormRef}
                     entries={stashQueue}
+                    preview={stashPreview}
+                    scopePicker={stashScopePicker}
                     stashShortcutLabel={shortcutLabelForCommand(keybindings, "composer.stash", {
                       context: {
                         terminalFocus: false,
@@ -5525,7 +5539,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     "hidden sm:flex",
                 )}
               >
-                {composerAttachButton ? <div className="me-2">{composerAttachButton}</div> : null}
+                {composerAttachButton ? (
+                  <div className="me-2 flex items-center gap-1">
+                    {composerAttachButton}
+                    {isCustomDesktopFrontend && (
+                      <ComposerStatus
+                        count={
+                          composerImages.length + composerVideos.length + composerOtherFiles.length
+                        }
+                        percent={props.contextPercent ?? null}
+                      />
+                    )}
+                  </div>
+                ) : null}
                 {keys.length > 0 ? (
                   <Button
                     type="button"
@@ -5657,3 +5683,54 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     </>
   );
 });
+
+function ComposerStatus({ count, percent }: { count: number; percent: number | null }) {
+  const gt = useGT();
+  const used = percent === null ? null : Math.min(100, Math.max(0, Math.round(percent)));
+  return (
+    <>
+      {count > 0 && (
+        <SharedTooltipTrigger
+          label={gt`Attachments`}
+          render={
+            <span className="rounded-full bg-primary/10 px-1.5 text-xs font-medium text-primary tabular-nums" />
+          }
+        >
+          <span className="sr-only">{gt`Attachments`} </span>
+          {count}
+        </SharedTooltipTrigger>
+      )}
+      {used !== null && (
+        <SharedTooltipTrigger
+          label={gt`Context window`}
+          render={
+            <span
+              className={cn(
+                "hidden items-center gap-1.5 px-1 text-xs tabular-nums @lg/composer-surface:flex",
+                used >= 90
+                  ? "text-error-foreground"
+                  : used >= 80
+                    ? "text-warning-foreground"
+                    : "text-muted-foreground",
+              )}
+            />
+          }
+        >
+          <span
+            role="meter"
+            aria-label={gt`Context window`}
+            aria-valuenow={used}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className="size-3 rounded-full"
+            style={{
+              background: `conic-gradient(currentColor ${used}%, var(--border) 0)`,
+              maskImage: "radial-gradient(transparent 42%,black 45%)",
+            }}
+          />
+          {used}%
+        </SharedTooltipTrigger>
+      )}
+    </>
+  );
+}

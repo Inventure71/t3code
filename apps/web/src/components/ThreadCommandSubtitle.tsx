@@ -1,4 +1,5 @@
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { T } from "gt-react";
 import { FolderGit2Icon, FolderIcon, GitBranchIcon } from "lucide-react";
 import { ProjectFavicon, type ProjectFaviconProject } from "./ProjectFavicon";
@@ -6,6 +7,8 @@ import { ProviderInstanceIcon } from "./chat/ProviderInstanceIcon";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 
+import { isCustomDesktopFrontend } from "../customDesktopFrontend";
+import { DeviceBadge } from "./DeviceBadge";
 import { MiddleTruncate } from "./ui/middle-truncate";
 
 export type ThreadCommandSubtitleVariant =
@@ -35,6 +38,7 @@ export function ThreadCommandSubtitle(props: {
   project: ProjectFaviconProject | null;
   projectIconFallbacks: ReadonlyArray<ProjectFaviconProject>;
   projectTitle: string | null;
+  environmentId?: EnvironmentId | undefined;
   environmentLabel?: string | null;
   branch: string | null;
   worktreePath: string | null;
@@ -80,9 +84,17 @@ export function ThreadCommandSubtitle(props: {
       ) : null}
       {projectLabel && environmentLabel ? <CommandPaletteMetaDot /> : null}
       {environmentLabel ? (
-        <span className="max-w-max flex-1 truncate" dir={textDirection(environmentLabel)}>
-          {environmentLabel}
-        </span>
+        isCustomDesktopFrontend && props.environmentId !== undefined ? (
+          <DeviceBadge
+            environmentId={props.environmentId}
+            fallbackLabel={environmentLabel}
+            className="max-w-max"
+          />
+        ) : (
+          <span className="max-w-max flex-1 truncate" dir={textDirection(environmentLabel)}>
+            {environmentLabel}
+          </span>
+        )
       ) : null}
 
       {branchLabel ? (

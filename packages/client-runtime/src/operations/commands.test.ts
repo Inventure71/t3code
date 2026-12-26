@@ -1133,6 +1133,7 @@ describe("V2 environment commands", () => {
         });
         yield* interruptThreadTurn({
           commandId: CommandId.make("lineage-stop"),
+          stopScope: "agent",
           threadId: v2ThreadId,
           subagentId,
           // A parent run must not be interrupted on the child thread.
@@ -1146,7 +1147,12 @@ describe("V2 environment commands", () => {
             runId,
             subagentId,
           },
-          { type: "thread.stop", commandId: "lineage-stop", threadId: childThreadId },
+          {
+            type: "thread.stop",
+            commandId: "lineage-stop",
+            threadId: childThreadId,
+            stopDelegatedTasks: false,
+          },
         ]);
       }).pipe(Effect.provide(layerTestRandom)),
   );

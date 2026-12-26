@@ -26,6 +26,7 @@ export function useTextFieldSpeech(input: {
   readonly text: string;
   readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
   readonly onTextChange: (text: string) => void;
+  readonly cleanup?: boolean | undefined;
   readonly disabled?: boolean | undefined;
 }) {
   const latest = useRef(input);
@@ -41,6 +42,7 @@ export function useTextFieldSpeech(input: {
     label: input.label,
     persistentDraft: input.persistentDraft,
     disabled: input.disabled,
+    cleanup: input.cleanup,
     offerSetup: false,
     readsActivity: false,
     readDraft: () => {

@@ -107,6 +107,7 @@ export function createThreadEnvironmentAtoms<R, E>(
   commandHistoryAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<EnvironmentShellState["commandHistory"]>,
+  defaultStopScope: InterruptThreadTurnInput["stopScope"] = "tree",
 ) {
   const scheduler = createAtomCommandScheduler();
   type Target<Input> = { readonly environmentId: EnvironmentId; readonly input: Input };
@@ -190,7 +191,7 @@ export function createThreadEnvironmentAtoms<R, E>(
   ) {
     const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
     const threads = yield* EnvironmentThreads.EnvironmentThreads;
-    return yield* interruptThreadTurn(input).pipe(
+    return yield* interruptThreadTurn({ stopScope: defaultStopScope, ...input }).pipe(
       Effect.ensuring(
         threads
           .reconcilePendingWork({

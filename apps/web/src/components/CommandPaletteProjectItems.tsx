@@ -7,6 +7,7 @@ import { MessageSquareDashedIcon } from "lucide-react";
 import { Fragment } from "react";
 
 import type { MessageResolver } from "../i18n/messages";
+import { isCustomDesktopFrontend } from "../customDesktopFrontend";
 import type { SidebarProjectSnapshot } from "../sidebarProjectGrouping";
 import type { Project } from "../types";
 import {
@@ -19,6 +20,7 @@ import {
   newThreadNoProjectIndex,
 } from "./CommandPalette.logic";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
+import { DeviceBadge } from "./DeviceBadge";
 import { ProjectFavicon } from "./ProjectFavicon";
 import { COMMAND_PALETTE_META_ICON_CLASS, CommandPaletteMetaDot } from "./ThreadCommandSubtitle";
 import { textDirection } from "~/textDirection";
@@ -75,6 +77,20 @@ export function buildProjectSearchItems(
       ).searchTerms,
     renderDescription: (project) => {
       const members = membersOf(project);
+      if (isCustomDesktopFrontend && members.length > 1) {
+        return (
+          <span className="flex min-w-0 items-center gap-2 overflow-hidden">
+            {[...new Set(members.map((member) => member.environmentId))].map((environmentId) => (
+              <DeviceBadge
+                key={environmentId}
+                environmentId={environmentId}
+                fallbackLabel={input.locationByEnvironmentId.get(environmentId)?.label}
+                iconClassName="size-3"
+              />
+            ))}
+          </span>
+        );
+      }
       const metadata = buildCommandPaletteProjectMetadata(
         {
           projects: members,
@@ -93,6 +109,7 @@ export function buildProjectSearchItems(
         </span>
       ) : (
         <ProjectLocationDescription
+          environmentId={project.environmentId}
           location={input.locationByEnvironmentId.get(project.environmentId)}
           workspaceRoot={project.workspaceRoot}
         />
@@ -140,6 +157,7 @@ export function buildNewThreadInProjectItems(
     },
     renderDescription: (project) => (
       <ProjectLocationDescription
+        environmentId={project.environmentId}
         location={input.locationByEnvironmentId.get(project.environmentId)}
         workspaceRoot={project.workspaceRoot}
         current={input.currentProjectKey === `${project.environmentId}:${project.id}`}
@@ -160,6 +178,7 @@ export function buildNewThreadInProjectItems(
 }
 
 function ProjectLocationDescription(props: {
+  readonly environmentId: EnvironmentId;
   readonly location: CommandPaletteProjectLocation | undefined;
   readonly workspaceRoot: string;
   readonly current?: boolean;
@@ -180,18 +199,27 @@ function ProjectLocationDescription(props: {
           <CommandPaletteMetaDot />
         </>
       ) : null}
-      <span className="inline-flex min-w-0 items-center gap-1">
-        {location.kind === "remote" ? (
-          <EnvironmentMachineIcon
-            aria-hidden
-            kind={location.machine}
-            className={COMMAND_PALETTE_META_ICON_CLASS}
-          />
-        ) : null}
-        <span className="truncate" dir={textDirection(location.label)}>
-          {location.label}
+      {isCustomDesktopFrontend ? (
+        <DeviceBadge
+          environmentId={props.environmentId}
+          fallbackLabel={location.label}
+          fallbackMachine={location.machine}
+          iconClassName="size-3"
+        />
+      ) : (
+        <span className="inline-flex min-w-0 items-center gap-1">
+          {location.kind === "remote" ? (
+            <EnvironmentMachineIcon
+              aria-hidden
+              kind={location.machine}
+              className={COMMAND_PALETTE_META_ICON_CLASS}
+            />
+          ) : null}
+          <span className="truncate" dir={textDirection(location.label)}>
+            {location.label}
+          </span>
         </span>
-      </span>
+      )}
       <CommandPaletteMetaDot />
       <span dir="ltr" className="min-w-0 flex-1 truncate">
         {props.workspaceRoot}

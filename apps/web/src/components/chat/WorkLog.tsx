@@ -126,7 +126,7 @@ export function WorkLogButton({
 }: RowContent & Omit<ComponentProps<"button">, "className" | "style" | "children">) {
   const className = useRowClassName(true);
   return (
-    <button {...buttonProps} type="button" className={className}>
+    <button {...buttonProps} data-work-log-row type="button" className={className}>
       <WorkLogLine icon={icon} label={label} trailing={trailing} wrapLabel={wrapLabel} />
     </button>
   );
@@ -153,7 +153,7 @@ export function WorkLogRow({
   const className = useRowClassName(rowProps.onClick !== undefined, false);
   const detailsId = useId();
   return (
-    <div {...rowProps} className={className}>
+    <div {...rowProps} data-work-log-row className={className}>
       <WorkLogLine
         aria-controls={toggle ? detailsId : undefined}
         {...toggle}

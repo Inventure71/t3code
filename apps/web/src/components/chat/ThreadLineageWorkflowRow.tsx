@@ -15,6 +15,7 @@ import { useState, type ReactNode } from "react";
 import { AgentElapsed, WorkflowMemberElapsed } from "./AgentElapsed";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
+import { LINEAGE_PILL_STOP_POSITION, LINEAGE_STOP_CLASS } from "./ThreadLineagePills";
 import { ThreadRelationshipIcon } from "./ThreadRelationshipIcon";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { cn } from "../../lib/utils";
@@ -142,6 +143,7 @@ export function ThreadLineageWorkflowRow({
   environmentId,
   group,
   header,
+  compact = false,
   providerInstanceId,
   provider,
   providers,
@@ -155,6 +157,7 @@ export function ThreadLineageWorkflowRow({
   readonly environmentId: EnvironmentId;
   readonly group: SubagentWorkflowGroup;
   readonly header: ReactNode;
+  readonly compact?: boolean;
   readonly providerInstanceId: ProviderInstanceId;
   readonly provider: ServerProvider | undefined;
   readonly providers: ReadonlyArray<ServerProvider> | undefined;
@@ -171,39 +174,47 @@ export function ThreadLineageWorkflowRow({
   const [phaseOpen, setPhaseOpen] = useState<ReadonlyMap<number, boolean>>(() => new Map());
   const label = group.workflow.workflowName ?? group.workflow.title;
   const phases = group.phases.filter((phase) => phase.members.length > 0);
+  const Wrapper = compact ? "div" : "li";
   return (
-    <li className="group" data-workflow-expanded={expanded ? "" : undefined}>
+    <Wrapper className="group" data-workflow-expanded={expanded ? "" : undefined}>
       <div className={cn("relative", THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS)}>
-        {header}
-        {onStop ? (
-          <div className="pointer-events-none absolute right-9 top-1/2 -translate-y-1/2 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
-            <SharedTooltipTrigger
-              render={
-                <ThreadDetailsControl
-                  size="icon-xs"
-                  variant="ghost"
-                  part="icon"
-                  tone="destructive"
-                  aria-label={gt`Stop workflow ${{ label }}`}
-                  disabled={stopDisabled}
-                  onClick={onStop}
-                />
-              }
-              label={
-                <>
-                  <T>Stop entire workflow</T>
-                </>
-              }
-              side="left"
-            >
-              {stopping ? (
-                <Spinner aria-hidden size="xs" />
-              ) : (
-                <SquareIcon aria-hidden className="size-3 fill-current" />
+        <div className={cn("group/agent", compact ? "relative flex min-w-0 flex-1" : "contents")}>
+          {header}
+          {onStop ? (
+            <div
+              className={cn(
+                LINEAGE_STOP_CLASS,
+                compact ? LINEAGE_PILL_STOP_POSITION : "right-9 top-1/2 -translate-y-1/2",
               )}
-            </SharedTooltipTrigger>
-          </div>
-        ) : null}
+            >
+              <SharedTooltipTrigger
+                render={
+                  <ThreadDetailsControl
+                    size="icon-xs"
+                    variant="ghost"
+                    part="icon"
+                    tone="destructive"
+                    aria-label={gt`Stop workflow ${{ label }}`}
+                    disabled={stopDisabled}
+                    onClick={onStop}
+                  />
+                }
+                label={
+                  <>
+                    <T>Stop entire workflow</T>
+                  </>
+                }
+                side="left"
+              >
+                {stopping ? (
+                  <Spinner aria-hidden size="xs" />
+                ) : (
+                  <SquareIcon aria-hidden className="size-3 fill-current" />
+                )}
+              </SharedTooltipTrigger>
+            </div>
+          ) : null}
+        </div>
         <span aria-hidden="true" className={THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS} />
         <ThreadDetailsControl
           size="sm"
@@ -303,6 +314,6 @@ export function ThreadLineageWorkflowRow({
           ) : null}
         </ul>
       ) : null}
-    </li>
+    </Wrapper>
   );
 }

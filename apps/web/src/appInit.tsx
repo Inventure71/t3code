@@ -1,3 +1,4 @@
+import { startWorkspaceObservations } from "./workspaceObservations";
 import {
   scopedThreadKey,
   scopeProjectRef,
@@ -33,6 +34,8 @@ import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocati
 import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./branding";
 import { resolveServerBackedAppDisplayName, resolveWindowTitle } from "./branding.logic";
 import { isElectron } from "./env";
+import { isCustomDesktopFrontend, desktopCapabilities } from "./customDesktopFrontend";
+import { startGlossReplyObservation } from "./markdown/glossReplies";
 import {
   subscribeComposerDraftModelReconciliation,
   subscribeDraftThreadPromotion,
@@ -359,5 +362,7 @@ export function startAppServices(): AppRouter {
   startThreadVisitedMigration(appAtomRegistry);
   startSshPasswordPromptQueue();
 
+  if (isCustomDesktopFrontend) startWorkspaceObservations(router, appAtomRegistry);
+  if (desktopCapabilities.gloss) startGlossReplyObservation(router, appAtomRegistry);
   return router;
 }

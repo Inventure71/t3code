@@ -13,11 +13,14 @@ import {
 } from "@t3tools/shared/htmlRender";
 import { T, useGT, Var } from "gt-react";
 import { Maximize2Icon } from "lucide-react";
-import { type ComponentProps, useEffect, useState } from "react";
+import { type ComponentProps, useEffect, useState, useSyncExternalStore } from "react";
 
 import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
 import { useOpenAssetUrlState } from "~/assets/openAssetUrl";
+import { isCustomDesktopFrontend } from "~/customDesktopFrontend";
+import { isRippleLiveSelected, subscribeToRippleLive } from "~/themeBackground";
+import { cn } from "~/lib/utils";
 
 import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
 import { Button } from "../ui/button";
@@ -64,6 +67,7 @@ export function HtmlRenderFrame(props: {
   readonly onFullscreenChange?: (fullscreen: boolean) => void;
 }) {
   const gt = useGT();
+  const ripple = useSyncExternalStore(subscribeToRippleLive, isRippleLiveSelected);
   const { attachmentId, title } = props.htmlRender;
   const [width, setWidth] = useState(HTML_RENDER_COLUMN_WIDTH);
   const observeBox = (box: HTMLDivElement) => {
@@ -110,27 +114,36 @@ export function HtmlRenderFrame(props: {
     <div ref={observeBox} className="group/html-render relative" style={{ height }}>
       {src !== null ? (
         <>
-          <HtmlRenderDocument
-            src={previewSrc(src, false)}
-            title={title}
-            threadRef={props.threadRef}
-            onAskInSideChat={props.onAskInSideChat}
-            onCite={props.onCite}
-            className="block size-full"
-            containScroll
-            awaitingHeight={knownHeight === undefined}
-            onContentHeight={(displayHeight, measured) => {
-              // A held page asks for more than it gets, so its height would reopen it taller.
-              const held = displayHeight < clampHtmlRenderFitHeight(measured.height);
-              // Older published pages only send a height.
-              rememberRenderHeight(
-                renderHeightKey(props.environmentId, attachmentId, measured.width ?? width),
-                held ? HTML_RENDER_MAX_FIT_HEIGHT : measured.height,
-              );
-              setContentHeight(displayHeight);
-            }}
-            onFullscreenChange={onFullscreenChange}
-          />
+          <div
+            className={cn(
+              "size-full",
+              isCustomDesktopFrontend && "overflow-hidden rounded-2xl ring-1 ring-border/65",
+            )}
+            data-ripple-preview={isCustomDesktopFrontend ? "" : undefined}
+          >
+            <HtmlRenderDocument
+              src={previewSrc(src, false)}
+              title={title}
+              threadRef={props.threadRef}
+              onAskInSideChat={props.onAskInSideChat}
+              onCite={props.onCite}
+              className="block size-full"
+              containScroll
+              translucent={ripple}
+              awaitingHeight={knownHeight === undefined}
+              onContentHeight={(displayHeight, measured) => {
+                // A held page asks for more than it gets, so its height would reopen it taller.
+                const held = displayHeight < clampHtmlRenderFitHeight(measured.height);
+                // Older published pages only send a height.
+                rememberRenderHeight(
+                  renderHeightKey(props.environmentId, attachmentId, measured.width ?? width),
+                  held ? HTML_RENDER_MAX_FIT_HEIGHT : measured.height,
+                );
+                setContentHeight(displayHeight);
+              }}
+              onFullscreenChange={onFullscreenChange}
+            />
+          </div>
           <div className="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
             <SharedTooltipTrigger
               render={

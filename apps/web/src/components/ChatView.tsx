@@ -2,6 +2,8 @@ import {
   composerRequiresModifier,
   composerShortcutEmpty,
 } from "@t3tools/client-runtime/composer-shortcut-context";
+import { rememberGroupVisit } from "./sidebar/groupSmartPreferences";
+import { attentionNavigationForThread } from "../threadAttention";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
@@ -399,6 +401,7 @@ import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
+import { ReadingLayout } from "./chat/ReadingTools";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
@@ -853,6 +856,10 @@ export default function ChatView(props: ChatViewProps) {
   const navigate = useNavigate();
   // Selects a quote link's location only: any other navigation would render the outgoing
   // thread once more before the route's params change.
+  const rawAttention = useLocation({ select: (location) => location.state.nowForYou });
+  const attentionTarget = embedded
+    ? undefined
+    : attentionNavigationForThread(rawAttention, routeThreadRef);
   const routeCitationHref = useLocation({ select: selectAssistantCitationHref });
   const routeCitationKey = useLocation({ select: selectAssistantCitationKey });
   // A pop-out's quote is its own: the URL belongs to the main window.
@@ -2625,6 +2632,25 @@ export default function ChatView(props: ChatViewProps) {
     setTimelineAnchor,
   });
 
+  const attentionQuestion =
+    attentionTarget?.kind === "input" &&
+    attentionTarget.requestId === activePendingUserInput?.requestId
+      ? attentionTarget
+      : undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reveals the matching question once its composer card has mounted
+  useEffect(() => {
+    if (!attentionQuestion?.requestId || !workspaceLayoutElement) return;
+    const frame = requestAnimationFrame(() => {
+      const card = workspaceLayoutElement.querySelector(
+        `[data-pending-user-input-request="${CSS.escape(attentionQuestion.requestId!)}"]`,
+      );
+      const toggle = card?.querySelector<HTMLButtonElement>("[data-pending-user-input-toggle]");
+      if (toggle?.dataset.pendingUserInputToggle === "collapsed") toggle.click();
+      toggle?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [attentionQuestion, workspaceLayoutElement]);
+
   useFocusComposerOnThreadOpen(
     activeThreadRef,
     workspaceLayoutElement,
@@ -4191,6 +4217,20 @@ export default function ChatView(props: ChatViewProps) {
   const content = (
     <div
       ref={setWorkspaceLayoutElement}
+      onPointerDownCapture={(event) => {
+        if (event.isTrusted && event.button === 0 && isServerThread)
+          rememberGroupVisit(activeThread);
+      }}
+      onKeyDownCapture={(event) => {
+        if (
+          event.isTrusted &&
+          !event.repeat &&
+          !event.nativeEvent.isComposing &&
+          isServerThread &&
+          (event.key === "Enter" || event.key === " ")
+        )
+          rememberGroupVisit(activeThread);
+      }}
       className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
     >
       {embedded ? null : (
@@ -4330,6 +4370,7 @@ export default function ChatView(props: ChatViewProps) {
                   syncing={threadSyncPhase !== null}
                   detailLoading={threadDetailLoading}
                   citationRequest={citationRequest}
+                  attentionTarget={attentionTarget}
                   citationHistory={citationHistory}
                   onCiteAssistantText={citeAssistantTextStable}
                   getShortcutContext={getShortcutContextStable}
@@ -4605,6 +4646,11 @@ export default function ChatView(props: ChatViewProps) {
                                   isDraftHeroState || composerBannerItems.length === 0
                                     ? EMPTY_COMPOSER_BANNER_ITEMS
                                     : composerBannerItems
+                                }
+                                contextPercent={
+                                  freshSessionPending || pendingHandoff !== null
+                                    ? null
+                                    : (activeContextWindow?.usedPercentage ?? null)
                                 }
                                 resumeCompactionTokens={resumeCompactionTokens}
                                 keepFullHistory={keepFullHistory}
@@ -5056,7 +5102,7 @@ export default function ChatView(props: ChatViewProps) {
       checkpoints={serverProjection?.checkpoints}
       checkpointScopes={serverProjection?.checkpointScopes}
     >
-      {content}
+      <ReadingLayout>{content}</ReadingLayout>
     </FileMetadataThreadProvider>
   );
 }

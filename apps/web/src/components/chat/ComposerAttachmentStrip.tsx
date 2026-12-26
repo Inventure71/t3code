@@ -878,6 +878,7 @@ export function ComposerAttachButton({
             size="icon-sm"
             onPointerDown={(event) => event.preventDefault()}
             onClick={onOpenPicker}
+            data-custom-attach=""
             aria-label={gt`Attach files`}
           />
         }
@@ -902,7 +903,15 @@ export function ComposerAttachButton({
       <SharedTooltipTrigger
         render={
           <MenuTrigger
-            render={<Button type="button" variant="ghost" size="icon-sm" aria-label={label} />}
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                data-custom-attach=""
+                aria-label={label}
+              />
+            }
           />
         }
         label={label}
