@@ -521,11 +521,9 @@ export function QueuedRunsControl({
                           onClick={async () => {
                             if (!item.runId || !props.onReturnToComposer) return;
                             setBusyRunId(item.runId);
-                            try {
-                              await props.onReturnToComposer(item.runId);
-                            } finally {
-                              setBusyRunId(null);
-                            }
+                            await props
+                              .onReturnToComposer(item.runId)
+                              .finally(() => setBusyRunId(null));
                           }}
                         >
                           <CornerDownLeftIcon />

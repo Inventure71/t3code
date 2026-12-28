@@ -1000,13 +1000,14 @@ export function useComposerStash(input: {
         }
       };
       if (cancelQueued) {
-        let cancelled = false;
-        try {
-          cancelled = await cancelQueued();
-        } finally {
-          if (!cancelled) takeStashEntry(entryId);
+        const cancelled = await cancelQueued().catch((error: unknown) => {
+          takeStashEntry(entryId);
+          throw error;
+        });
+        if (!cancelled) {
+          takeStashEntry(entryId);
+          return false;
         }
-        if (!cancelled) return false;
         // The user may have continued typing while the server confirmed cancellation.
         if (!composerDraftContentChanged(before, getComposerDraft(stashTarget))) clearComposer();
         pulseStashBadge();
