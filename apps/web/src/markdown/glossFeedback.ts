@@ -1,3 +1,5 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { randomUUID } from "../lib/utils";
 import { glossInks } from "../glossPreferences";
 
@@ -170,9 +172,20 @@ export function feedbackBody(
   };
   return { body, changes, lines };
 }
-export async function revisionOf(text: string) {
+// The editor commits synchronously so it can surface local storage failures.
+export function revisionOf(text: string) {
+  return bytesToHex(sha256(utf8ToBytes(text)));
+}
+
+export async function savedRevision(key: string, text: string) {
+  try {
+    if (!localStorage.getItem(key)) return undefined;
+  } catch {
+    return undefined;
+  }
+  if (!crypto.subtle) return revisionOf(text);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return bytesToHex(new Uint8Array(digest));
 }
 
 export const storageKey = (id: string) => "t3code:gloss-feedback:1:" + id;

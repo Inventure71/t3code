@@ -1,5 +1,6 @@
 import { localEnvironmentIdAtom } from "./state/primaryEnvironment";
 import { useAtomValue } from "@effect/atom-react";
+import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
@@ -56,9 +57,11 @@ function open() {
     };
     request.onsuccess = () => {
       request.result.onversionchange = () => {
+        recent.clear();
         request.result.close();
         database = undefined;
       };
+      observeOtherWindows();
       resolve(request.result);
     };
     request.onerror = () => {
@@ -68,9 +71,25 @@ function open() {
   }));
 }
 const updates = new EventTarget();
+// Keep only recent observations, never projections or message bodies. A different
+// window may have corrected an earlier reading, so invalidate on its commit.
+const recent = new Map<string, Sample>();
+const MAX_RECENT = 2048;
+let channel: BroadcastChannel | undefined;
+function observeOtherWindows() {
+  if (channel || typeof BroadcastChannel === "undefined") return;
+  channel = new BroadcastChannel("custom-workspace-history");
+  channel.addEventListener("message", ({ data }) => {
+    if (data !== "turn" && data !== "contact") return;
+    recent.clear();
+    updates.dispatchEvent(new Event(data));
+  });
+}
 let lastClean = 0;
 let failed = false;
 function failure() {
+  recent.clear();
+  lastClean = 0;
   failed = true;
   updates.dispatchEvent(new Event("failure"));
 }
@@ -78,9 +97,16 @@ export function record(samples: Sample[]) {
   if (!samples.length) return;
   void open()
     .then((db) => {
+      const now = Date.now();
+      const changed = new Map<string, Sample>();
+      for (const sample of samples)
+        if (sample.time > now - 91 * dayMs) changed.set(sample.id, sample);
+      const batch = [...changed.values()].filter(
+        (sample) => sample.kind === "limit" || !Equal.equals(recent.get(sample.id), sample),
+      );
+      if (!batch.length && now - lastClean <= dayMs) return;
       const tx = db.transaction("samples", "readwrite");
       const store = tx.objectStore("samples");
-      const now = Date.now();
       if (now - lastClean > dayMs) {
         lastClean = now;
         const old = store.index("time").openKeyCursor(IDBKeyRange.upperBound(now - 91 * dayMs));
@@ -92,12 +118,20 @@ export function record(samples: Sample[]) {
           }
         };
       }
-      for (const sample of samples) if (sample.time > now - 91 * dayMs) store.put(sample);
+      for (const sample of batch) {
+        store.put(sample);
+        if (sample.kind === "limit") continue;
+        recent.set(sample.id, sample);
+        if (recent.size > MAX_RECENT) recent.delete(recent.keys().next().value!);
+      }
       tx.oncomplete = () => {
-        for (const kind of new Set(samples.map((s) => s.kind)))
+        for (const kind of new Set(batch.map((s) => s.kind))) {
           updates.dispatchEvent(
-            new CustomEvent(kind, { detail: samples.filter((s) => s.kind === kind) }),
+            new CustomEvent(kind, { detail: batch.filter((s) => s.kind === kind) }),
           );
+          // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Same-origin invalidation only.
+          if (kind !== "limit") channel?.postMessage(kind);
+        }
       };
       tx.onabort = failure;
     })
@@ -110,12 +144,13 @@ export function useSamples<K extends Sample["kind"]>(kind: K, enabled = true) {
   useEffect(() => {
     if (!enabled) return;
     let active = true;
+    let loaded = false;
     const fail = () => {
+      loaded = false;
       if (active) setError(true);
     };
-    let loaded = false;
     const read = (event?: Event) => {
-      if (loaded && event instanceof CustomEvent && kind === "limit") {
+      if (loaded && event instanceof CustomEvent) {
         const batch: Extract<Sample, { kind: K }>[] = event.detail;
         const cutoff = Date.now() - 91 * dayMs;
         const ids = new Set(batch.map((s) => s.id));
@@ -137,6 +172,7 @@ export function useSamples<K extends Sample["kind"]>(kind: K, enabled = true) {
           query.onsuccess = () => {
             if (active) {
               loaded = true;
+              failed = false;
               setRows(query.result);
               setError(false);
             }

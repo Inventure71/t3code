@@ -108,17 +108,19 @@ export function useCustomSidebarThreads(
   delegatedUnderParent: ReadonlySet<string>,
   customPreferences: Preferences,
   listedThreads: readonly EnvironmentThreadShell[],
+  unscopedVisible: readonly EnvironmentThreadShell[] | null,
 ) {
   const localVisits = useUiStateStore((state) =>
     isCustomDesktopFrontend ? state.threadLastVisitedAtById : null,
   );
   const attentionThreads = isCustomDesktopFrontend
-    ? filterVisibleThreadListThreads(threads, { delegatedUnderParent })
+    ? (unscopedVisible ?? filterVisibleThreadListThreads(threads, { delegatedUnderParent }))
     : [];
-  const urgentThreads = attentionThreads.flatMap((thread) => {
+  const urgentThreads: AttentionEntry[] = [];
+  for (const thread of attentionThreads) {
     const request = resolveUrgentThreadRequest(thread);
-    return request ? [attentionEntry(thread, request, false)] : [];
-  });
+    if (request) urgentThreads.push(attentionEntry(thread, request, false));
+  }
   const parentsWithUnreadSideChats = new Set<string>();
   if (localVisits !== null) {
     for (const thread of threads) {
@@ -143,10 +145,10 @@ export function useCustomSidebarThreads(
     for (const thread of attentionThreads) {
       if (!thread.group) continue;
       const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
-      const withVisit = {
-        ...thread,
-        lastVisitedAt: resolveThreadLastVisitedAt(thread.lastVisitedAt, localVisits[key]) ?? null,
-      };
+      const withVisit =
+        thread.lastVisitedAt === undefined
+          ? { ...thread, lastVisitedAt: localVisits[key] ?? null }
+          : thread;
       const target = resolveAttentionTarget(withVisit);
       if (
         target ||

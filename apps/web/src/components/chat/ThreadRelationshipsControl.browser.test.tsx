@@ -87,7 +87,7 @@ vi.mock(import("../../state/orchestration"), async (original) => {
     ...actual,
     orchestrationEnvironment: {
       ...actual.orchestrationEnvironment,
-      threadFamily: () => state.familyQuery as never,
+      threadFamily: () => null as never,
     },
   };
 });
@@ -160,7 +160,8 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { render } from "../../../test/render";
 import { isMacPlatform } from "../../lib/utils";
 import { selectThreadRightPanelState, useRightPanelStore } from "../../rightPanelStore";
-import { makeThreadProjectionFixture } from "../../test-fixtures";
+import { threadFamilies } from "../../state/threads";
+import { makeThreadFixture, makeThreadProjectionFixture } from "../../test-fixtures";
 import { ToastProvider } from "../ui/toast";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 
@@ -176,6 +177,7 @@ function setup() {
   state.remoteShells.clear();
   state.connectedEnvironment = null;
   state.family = null;
+  state.familyQuery = threadFamilies.familyAtom(environmentId, threadId);
   state.providers = new Map();
   state.threadTitles = { source: "Source" };
   state.threadTitlesLookup = "settled";
@@ -282,6 +284,7 @@ it("opens an idle child beside the thread, and in its place with the modifier", 
   const projection = makeThreadProjectionFixture();
   const childId = ThreadId.make("omitted-child");
   const environmentId = EnvironmentId.make("local");
+  state.familyQuery = threadFamilies.familyAtom(environmentId, projection.thread.id);
   state.projection = {
     ...projection,
     subagents: [
@@ -436,7 +439,7 @@ it("keeps live work and unsettled failures in Active and identifies who should a
   const blocked = agent("blocked", "Waiting on another thread", "running");
   const settled = agent("settled", "Settled failure", "failed");
   const agents = [
-    { ...settled, shell: { ...settled.shell, settledOverride: "settled", settledAt: now } },
+    settled,
     coordinator,
     { ...working, task: { ...working.task, parentNodeId: coordinator.task.id } },
     { ...blocked, shell: { ...blocked.shell, blockedOnThreadWait: true } },
@@ -502,8 +505,20 @@ it("keeps live work and unsettled failures in Active and identifies who should a
       status: "idle",
       lineage: { rootThreadId: sourceId, parentThreadId: threadId, relationshipToParent: "fork" },
     },
-    ...agents.map(({ shell }) => shell),
+    ...agents.filter((entry) => entry !== settled).map(({ shell }) => shell),
   ];
+  // Only the shared family knows this omitted failure was settled.
+  state.family = {
+    snapshotSequence: 1,
+    threads: [
+      {
+        ...makeThreadFixture().source,
+        ...settled.shell,
+        settledOverride: "settled",
+        settledAt: now,
+      },
+    ],
+  };
   await using screen = await render(
     <div style={{ width: "17.5rem" }}>
       <ThreadRelationshipsPanel

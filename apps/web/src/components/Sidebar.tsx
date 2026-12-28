@@ -1682,6 +1682,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       delegatedUnderParent,
       customPreferences,
       listedThreads,
+      scopedProjectKeys === null && listedThreads === threads && !optimisticDrop
+        ? visibleThreads
+        : null,
     );
   const groupMembers = threadGroups(threads.filter((thread) => thread.archivedAt === null));
   const activeWorkingKeys = new Set([...activeWorking].map(threadShellKey));

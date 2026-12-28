@@ -125,7 +125,7 @@ import {
   deriveProviderInstanceEntries,
   hasInstanceBadge,
 } from "../../providerInstances";
-import { threadEnvironment } from "../../state/threads";
+import { threadEnvironment, threadFamilies } from "../../state/threads";
 import { orchestrationEnvironment, threadTitlesRead } from "../../state/orchestration";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useEnvironmentQuery } from "../../state/query";
@@ -880,16 +880,18 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
       const subagent = subagentsByThreadId.get(threadId);
       return subagent?.origin === "app_owned" && !liveShellIds.has(threadId);
     });
-  // Idle children are omitted from the shell. Load the family once an omitted child row is visible
-  // (typically when Previous agents is expanded).
+  // Share the read mounted by useSubagentChildShellsComplete. Even Active needs omitted
+  // children to distinguish settled failures from failures that still need attention.
   const family = useEnvironmentQuery(
     props.showLineage &&
       (hasOmittedAppOwnedChild(active) ||
         ((previousExpanded || compact) && hasOmittedAppOwnedChild(previous)))
-      ? orchestrationEnvironment.threadFamily({
-          environmentId: props.environmentId,
-          input: { threadId: props.threadId },
-        })
+      ? isCustomDesktopFrontend
+        ? threadFamilies.familyAtom(props.environmentId, props.threadId)
+        : orchestrationEnvironment.threadFamily({
+            environmentId: props.environmentId,
+            input: { threadId: props.threadId },
+          })
       : null,
   );
   const familyShellById = new Map(

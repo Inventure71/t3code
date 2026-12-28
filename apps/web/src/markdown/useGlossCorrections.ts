@@ -6,6 +6,7 @@ import {
   mergeLines,
   readCorrections,
   revisionOf,
+  savedRevision,
   storageKey,
   type Change,
   type Submission,
@@ -17,7 +18,18 @@ export function openCorrections(root: Element | undefined | null, range?: Range)
   root?.dispatchEvent(new CustomEvent(openEvent, { detail: range }));
 }
 
-type RecordState = { key: string; text: string; revision: string; history: Submission[] };
+// A toolbar selection needs a stable identity even before the first saved edit.
+let selectionSequence = 0;
+function nextSelectionId() {
+  return String(++selectionSequence);
+}
+type RecordState = {
+  key: string;
+  text: string;
+  revision: string | undefined;
+  selectionId: string;
+  history: Submission[];
+};
 type Draft = ReturnType<typeof readDisplay> & {
   view: Presentation;
   capabilities: FeedbackCapabilities;
@@ -39,19 +51,27 @@ export function useGlossCorrections(
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Async source fingerprint and local storage belong to the exact mounted reply.
   useEffect(() => {
     if (!key || !text) return;
-    let live = true;
-    const load = () =>
-      void revisionOf(text).then((revision) => {
-        if (!live) return;
-        setRecord({ key, text, revision, history: readCorrections(key, revision, text.length) });
+    let generation = 0;
+    const load = () => {
+      const current = ++generation;
+      void savedRevision(key, text).then((revision) => {
+        if (current !== generation) return;
+        setRecord({
+          key,
+          text,
+          revision,
+          selectionId: revision ?? nextSelectionId(),
+          history: revision ? readCorrections(key, revision, text.length) : [],
+        });
       });
+    };
     load();
     const refresh = (event: StorageEvent) => {
       if (event.key === key) load();
     };
     window.addEventListener("storage", refresh);
     return () => {
-      live = false;
+      generation++;
       window.removeEventListener("storage", refresh);
     };
   }, [key, text]);
@@ -96,15 +116,16 @@ export function useGlossCorrections(
   return {
     view,
     available,
-    revision: available ? active?.revision : undefined,
+    revision: available ? active?.selectionId : undefined,
     draft: draft?.record === active ? draft : null,
     close: () => setDraft(null),
     commit(history: Submission[]) {
       if (!active) return;
-      const { key, revision } = active;
+      const { key } = active;
+      const revision = active.revision ?? revisionOf(active.text);
       if (history.length) localStorage.setItem(key, JSON.stringify({ revision, history }));
       else localStorage.removeItem(key);
-      setRecord({ ...active, history });
+      setRecord({ ...active, revision, history });
       setDraft(null);
     },
   };

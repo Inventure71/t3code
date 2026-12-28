@@ -44,7 +44,10 @@ export function progressChecklist(
 const remotePlans = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "custom-agent-plans",
   tag: ORCHESTRATION_V2_WS_METHODS.getThreadProjection,
-  idleTtlMs: 0,
+  // Sidebar and lineage can briefly unmount together. The refresh signal still
+  // invalidates a reused result when the run or item count changed in between.
+  idleTtlMs: 10_000,
+  staleTimeMs: 10_000,
   refreshTrigger: ({ environmentId, input }) =>
     Atom.make((get) => {
       const shell = get(

@@ -131,3 +131,22 @@ it("isolates model changes from cached replies and late responses", async () => 
   await expect(visible("cached")).resolves.toMatchObject([{ label: "1" }]);
   expect(format).toHaveBeenCalledTimes(4);
 });
+
+it("backs off during an outage and recovers without remounting visible replies", async () => {
+  vi.useFakeTimers();
+  let ready = false;
+  const status = vi.fn(async () => (ready ? ("ready" as const) : ("unavailable" as const)));
+  const schedule = createGlossQueue({
+    format: async (): Promise<string | typeof glossUnavailable> =>
+      ready ? "formatted" : glossUnavailable,
+    currentStyle: () => "balanced",
+    status,
+  });
+  const reply = schedule("visible reply", "balanced", "visible");
+  await vi.advanceTimersByTimeAsync(3_600_000);
+  expect(status.mock.calls.length).toBeLessThan(70);
+  ready = true;
+  await vi.advanceTimersByTimeAsync(60_000);
+  await expect(reply.result).resolves.toBe("formatted");
+  expect(vi.getTimerCount()).toBe(0);
+});

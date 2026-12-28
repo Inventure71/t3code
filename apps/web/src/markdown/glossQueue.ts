@@ -31,6 +31,12 @@ export function createGlossQueue<T>(input: {
   let scheduled = false;
   let retryDelay = 1_000;
 
+  function clearRecovery() {
+    if (recovery !== null) clearTimeout(recovery);
+    recovery = null;
+    if (typeof window !== "undefined") window.removeEventListener("focus", checkStatus);
+  }
+
   function finish(job: Job<T>, result: T | null) {
     jobs.delete(job.key);
     if (job.revision !== revision()) result = null;
@@ -40,31 +46,38 @@ export function createGlossQueue<T>(input: {
     }
     job.resolve(result);
     if (recovery !== null && ![...jobs.values()].some((item) => item.phase === "waiting")) {
-      clearTimeout(recovery);
-      recovery = null;
+      clearRecovery();
+      retryDelay = 1_000;
     }
   }
 
   function retryWhenReady() {
     if (recovery !== null || checking) return;
-    recovery = setTimeout(async () => {
-      recovery = null;
-      checking = true;
-      const ready = (await input.status().catch(() => "unavailable")) === "ready";
-      checking = false;
-      const style = input.currentStyle();
-      retryDelay = ready ? 1_000 : Math.min(retryDelay * 2, 4_000);
-      for (const job of jobs.values()) {
-        if (job.phase !== "waiting") continue;
-        if (job.style !== style || job.revision !== revision()) finish(job, null);
-        else if (ready) {
-          job.phase = "queued";
-          job.retries++;
-        }
+    recovery = setTimeout(checkStatus, retryDelay);
+    if (typeof window !== "undefined") window.addEventListener("focus", checkStatus);
+  }
+
+  async function checkStatus() {
+    if (recovery === null) return;
+    clearRecovery();
+    checking = true;
+    const status = await input.status().catch(() => "unavailable");
+    checking = false;
+    const style = input.currentStyle();
+    const ready = status === "ready";
+    // Keep short retries during a model load, but back off when the service is offline.
+    retryDelay = ready ? 1_000 : Math.min(retryDelay * 2, status === "loading" ? 4_000 : 60_000);
+    for (const job of jobs.values()) {
+      if (job.phase !== "waiting") continue;
+      if (job.style !== style || job.revision !== revision()) finish(job, null);
+      else if (ready) {
+        job.phase = "queued";
+        job.retries++;
       }
-      if ([...jobs.values()].some((job) => job.phase === "waiting")) retryWhenReady();
-      pump();
-    }, retryDelay);
+    }
+    if ([...jobs.values()].some((job) => job.phase === "waiting")) retryWhenReady();
+    else retryDelay = 1_000;
+    pump();
   }
 
   function pump() {
@@ -102,8 +115,10 @@ export function createGlossQueue<T>(input: {
         .format(job.text, job.style)
         .then(
           (result) => {
-            if (result !== glossUnavailable) finish(job, result);
-            else if (job.retries < 2 && job.viewers > 0) {
+            if (result !== glossUnavailable) {
+              finish(job, result);
+              if (result !== null && recovery !== null && retryDelay > 4_000) void checkStatus();
+            } else if (job.retries < 2 && job.viewers > 0) {
               job.phase = "waiting";
               retryWhenReady();
             } else {
