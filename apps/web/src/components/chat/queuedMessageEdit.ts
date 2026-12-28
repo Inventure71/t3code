@@ -41,6 +41,7 @@ import {
 } from "../../composerDraftStore";
 import { getMessages, msg } from "gt-react";
 
+import { randomUUID } from "../../lib/utils";
 import { movePendingKeys } from "./pendingKeys";
 import {
   countPreparingComposerImages,
@@ -50,6 +51,8 @@ import { discardComposerDraftContent } from "../../lib/discardComposerDraft";
 import {
   asKnownContextRecord,
   attachmentContextRecord,
+  fileContextReference,
+  imageContextReference,
   buildMessageContext,
   isResponseContextRecord,
   isSameComposerContextPayload,
@@ -284,6 +287,59 @@ export function hydrateQueuedEditContext(input: {
     originalPreviewAnnotations,
     lossyAnnotationIds,
     rewrittenChips,
+  };
+}
+
+export function queuedReturnContent(
+  hydrated: HydratedQueuedEditContext,
+  attachments: ReadonlyArray<ChatAttachment>,
+  context: OrchestrationMessageContext | undefined,
+  downloads: ReadonlyArray<File>,
+) {
+  const images: ComposerImageAttachment[] = [];
+  const files: ComposerFileAttachment[] = [];
+  const chips = new Map<string, string>();
+  for (const [index, attachment] of attachments.entries()) {
+    const file = downloads[index]!;
+    const ids = attachmentContextIdsForRecord(context, attachment);
+    // A preview annotation owns its screenshot through the same local id.
+    const annotation = Array.from(hydrated.originalPreviewAnnotations).find(
+      ([, record]) => record.screenshotContextId && ids.includes(record.screenshotContextId),
+    );
+    const copy = {
+      id: annotation?.[0] ?? randomUUID(),
+      file,
+      name: file.name,
+      sizeBytes: file.size,
+      mimeType: file.type,
+    };
+    let reference;
+    if (isQueuedImageAttachment(attachment)) {
+      const image = {
+        ...copy,
+        type: "image" as const,
+        previewUrl: URL.createObjectURL(file),
+        ...(attachment.source ? { source: attachment.source } : {}),
+      };
+      images.push(image);
+      reference = imageContextReference(image);
+    } else if (isQueuedFileAttachment(attachment)) {
+      const restored = {
+        ...copy,
+        type: "file" as const,
+        ...(attachment.source ? { source: attachment.source } : {}),
+      };
+      files.push(restored);
+      reference = fileContextReference(restored);
+    } else continue;
+    for (const id of ids) chips.set(id, formatInlineContextReference(reference));
+  }
+  return {
+    ...hydrated,
+    images,
+    files,
+    replyTo: hydrated.reply,
+    draftText: rewriteChips(hydrated.text, chips),
   };
 }
 

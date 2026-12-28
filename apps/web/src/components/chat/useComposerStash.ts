@@ -37,6 +37,8 @@ import { collapseExpandedComposerCursor } from "../../composer-logic";
 import { restoreTrailingTokenSpace } from "@t3tools/shared/composerInlineTokens";
 import { collectComposerPromptInlineTokens } from "@t3tools/client-runtime/composer-editor/mentions";
 import { readResizeImageAttachments } from "../../hooks/useResizeImageAttachments";
+import { serializeComposerImages } from "./composerImagePersistence";
+import { composerDraftContentChanged } from "./composerSend.logic";
 import { compressImageForStash } from "../../lib/imageCompression";
 import {
   formatInlineContextReference,
@@ -761,7 +763,17 @@ export function useComposerStash(input: {
   };
   const deleteStashEntryStable = useStableCallback(deleteStashEntry);
 
-  const stashCurrentPrompt = async () => {
+  const stashCurrentPrompt = async (cancelQueued?: () => Promise<boolean>) => {
+    if (
+      cancelQueued &&
+      (editingQueuedMessage ||
+        pendingUserInputs.length ||
+        activePendingProgress ||
+        isRevertingCheckpoint() ||
+        projectSelectionRequired)
+    )
+      return;
+    const before = getComposerDraft(composerDraftTarget);
     if (input.hasPendingKeys) {
       toastManager.add({
         type: "info",
@@ -783,7 +795,9 @@ export function useComposerStash(input: {
     // Leading whitespace can be code indentation, so only trailing whitespace is dropped.
     const trimmedPrompt = promptRef.current.trimEnd();
     // A trailing chip only parses with whitespace after it, so keep one space to restore it.
-    const prompt = restoreTrailingTokenSpace(trimmedPrompt, collectComposerPromptInlineTokens);
+    const prompt = cancelQueued
+      ? promptRef.current
+      : restoreTrailingTokenSpace(trimmedPrompt, collectComposerPromptInlineTokens);
     const attachmentDraft = readAttachmentDraft();
     const images = [...attachmentDraft.images];
     const files = [...attachmentDraft.files];
@@ -811,7 +825,13 @@ export function useComposerStash(input: {
       });
       return;
     }
-    if (prompt.length === 0 && images.length === 0 && files.length === 0) {
+    if (
+      prompt.length === 0 &&
+      images.length === 0 &&
+      files.length === 0 &&
+      (!cancelQueued || !stashedRecords.length)
+    ) {
+      if (cancelQueued) return cancelQueued();
       const entries = usePromptStashStore.getState().entries;
       const visible = entriesForStashScope(entries, browseScope, projectKey, groupId, targetKey);
       const entry = visible.length === 1 ? visible[0] : undefined;
@@ -875,6 +895,19 @@ export function useComposerStash(input: {
     const movedQueuedMessage = editingQueuedMessage ?? null;
     const entryId = randomUUID();
     const stashAndEncode = async () => {
+      // Returning a queued message must never displace a draft whose images couldn't be saved.
+      const savedImages =
+        cancelQueued && images.length ? await serializeComposerImages(images, []) : [];
+      if (
+        cancelQueued &&
+        (savedImages.length !== images.length ||
+          partitionStashAttachments(savedImages).droppedNames.length > 0 ||
+          !isComposerDraftTargetOpen(targetKey) ||
+          composerDraftContentChanged(before, getComposerDraft(stashTarget)))
+      ) {
+        toastManager.add({ type: "warning", title: m(msg("Could not stash this prompt")) });
+        return;
+      }
       // Ordering matters in both directions: writing before clearing means a
       // crash or closed tab mid-encode still leaves the prompt recoverable,
       // while clearing before the async image work means edits typed during
@@ -889,11 +922,11 @@ export function useComposerStash(input: {
         ...(pastedSecretReferenceFiles(prompt).length
           ? { secretEnvironmentId: environmentId }
           : {}),
-        attachments: [],
+        attachments: savedImages,
         ...(stashedFiles.length > 0 ? { files: stashedFiles } : {}),
         droppedImageNames: [],
         unreadableImageNames: [],
-        pendingImageCount: images.length,
+        pendingImageCount: cancelQueued ? 0 : images.length,
         ...(stashedRecords.length > 0 ? { records: stashedRecords } : {}),
       });
 
@@ -920,6 +953,11 @@ export function useComposerStash(input: {
           ),
           data: { hideCopyButton: true },
         });
+        return;
+      }
+      if (cancelQueued && !durable) {
+        takeStashEntry(entryId);
+        toastManager.add({ type: "error", title: m(msg("Could not stash this prompt")) });
         return;
       }
       if (!durable) {
@@ -961,6 +999,19 @@ export function useComposerStash(input: {
           setComposerTrigger(null);
         }
       };
+      if (cancelQueued) {
+        let cancelled = false;
+        try {
+          cancelled = await cancelQueued();
+        } finally {
+          if (!cancelled) takeStashEntry(entryId);
+        }
+        if (!cancelled) return false;
+        // The user may have continued typing while the server confirmed cancellation.
+        if (!composerDraftContentChanged(before, getComposerDraft(stashTarget))) clearComposer();
+        pulseStashBadge();
+        return true;
+      }
       if (movedQueuedMessage) {
         // Written before the cancel so a failed write leaves the message queued; a refused
         // cancel takes the entry back out.
@@ -1039,7 +1090,7 @@ export function useComposerStash(input: {
         });
       }
     };
-    await stashAndEncode().finally(() => stashInFlightRef.current.delete(snapshotKey));
+    return stashAndEncode().finally(() => stashInFlightRef.current.delete(snapshotKey));
   };
   const stashCurrentPromptStable = useStableCallback(stashCurrentPrompt);
 
@@ -1108,7 +1159,11 @@ export function useComposerStash(input: {
     );
   }, [embedded, hiddenThread, handleStashShortcut, readShortcutContext, view]);
 
+  const prepareQueuedReturn = useStableCallback(
+    async (cancel: () => Promise<boolean>) => (await stashCurrentPrompt(cancel)) === true,
+  );
   return {
+    prepareQueuedReturn,
     stashQueue,
     stashPreview,
     onStashArrow,

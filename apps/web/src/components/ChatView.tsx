@@ -57,6 +57,7 @@ import {
   resolveDraftHeroState,
   resolveThreadErrorBanner,
 } from "./ChatView.logic";
+import { isCustomDesktopFrontend } from "../customDesktopFrontend";
 import { useQueuedRunEdit } from "./chat/useQueuedRunEdit";
 import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
@@ -3917,6 +3918,11 @@ export default function ChatView(props: ChatViewProps) {
             { openQuestionCount: pendingUserInputs.length },
             messages,
           )}
+          onReturnToComposer={
+            isCustomDesktopFrontend
+              ? (runId) => queuedRunEdit.returnToComposer(runId, createAttachmentAssetUrl)
+              : undefined
+          }
           onEditQueuedRun={queuedRunEdit.beginEdit}
           onCancelEdit={queuedRunEdit.cancelEdit}
           timestampFormat={timestampFormat}

@@ -1,3 +1,4 @@
+import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
 import { EnvironmentId, MessageId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import {
   ComposerContextId,
@@ -19,7 +20,11 @@ import {
   type ComposerImageAttachment,
 } from "../../composerDraftStore";
 import { readAttachmentUpload, useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
-import { responseContextRecord } from "../../lib/composerContextRecords";
+import {
+  attachmentContextRecord,
+  fileContextReference,
+  responseContextRecord,
+} from "../../lib/composerContextRecords";
 import {
   addPreparingComposerImages,
   cancelPreparingComposerImages,
@@ -31,6 +36,7 @@ import {
   draftContextRecords,
   hydrateQueuedEditContext,
   prepareQueuedEditAttachments,
+  queuedReturnContent,
   recoverQueuedMessageEdit,
 } from "./queuedMessageEdit";
 
@@ -129,6 +135,23 @@ describe("queued message file edits", () => {
         });
     },
   );
+
+  it("rebinds the queued file chip to its downloaded bytes and keeps the reply", () => {
+    const attachment = { ...uploadedFile, id: ChatAttachmentId.make("server-report") };
+    const record = attachmentContextRecord({ attachment: file, attachmentId: attachment.id });
+    const context = { version: 1 as const, records: [reply, record] };
+    const hydrated = hydrateQueuedEditContext({
+      threadId: threadTarget.threadId,
+      sentText: `${formatComposerContextReference(reply)} Read ${formatComposerContextReference(record)} `,
+      context,
+    });
+    const returned = queuedReturnContent(hydrated, [attachment], context, [file.file!]);
+    expect(returned.replyTo).toEqual(reply);
+    expect(returned.files[0]?.file).toBe(file.file);
+    expect(returned.draftText).toContain(fileContextReference(returned.files[0]!).contextId);
+    expect(returned.draftText).not.toContain(record.contextId);
+    expect(returned.draftText).not.toContain(reply.contextId);
+  });
 
   it("keeps the mentions and reply of a kept edit in the thread draft", () => {
     const store = useComposerDraftStore.getState();

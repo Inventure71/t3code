@@ -21,14 +21,17 @@ export function restoreDraftAttachments(
   target: ComposerThreadTarget,
   images: ComposerImageAttachment[],
   files: ComposerFileAttachment[],
+  allowDuplicates = false,
 ): void {
   const store = useComposerDraftStore.getState();
   const dropped: Array<{ readonly name: string; readonly contextId: string }> = [];
   store.addImages(target, images, {
+    allowDuplicates,
     onCapacityExceeded: (image) =>
       dropped.push({ name: image.name, contextId: imageContextReference(image).contextId }),
   });
   store.addFiles(target, files, {
+    allowDuplicates,
     onCapacityExceeded: (file) =>
       dropped.push({ name: file.name, contextId: fileContextReference(file).contextId }),
   });

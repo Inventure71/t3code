@@ -1,6 +1,6 @@
 import { createMemoryHistory } from "@tanstack/react-router";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { ProjectId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EventId, ProjectId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -12,16 +12,21 @@ import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
 import { __setClientSettingsForTests, updateClientSettings } from "~/hooks/useSettings";
 import { useComposerDraftStore } from "~/composerDraftStore";
+import { usePromptStashStore } from "~/promptStashStore";
 import { getRouter } from "~/router";
 import { applyThemeCss } from "~/themeCss";
 import {
   ENVIRONMENT_ID,
+  dispatchedCommands,
   installFakeEnvironment,
+  pushThreadEvent,
+  rejectPendingCommand,
   threadWithHistory,
   updateFakeThreadShell,
   type FakeDriver,
   type FakeThread,
 } from "../../../test/fakeEnvironment";
+import { openApp } from "../../../test/openApp";
 import { render } from "../../../test/render";
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- Enables the private Mac frontend options in the browser fixture.
@@ -746,3 +751,92 @@ it.each(["default", "legacy Ripple theme"])(
     expect(document.querySelector("[data-sidebar-thread-pill]")).toBeNull();
   },
 );
+
+it("returns a loaded queued message to the ordinary draft and stashes unsent work only on success", async () => {
+  const history = threadWithHistory("return-queued", 2);
+  const queued = {
+    ...history.runs[1]!,
+    status: "queued" as const,
+    startedAt: null,
+    completedAt: null,
+  };
+  const thread = { ...history, runs: [history.runs[0]!, queued], items: history.items.slice(0, 2) };
+  let refuseCancel = true;
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    holdCommand: (command) => refuseCancel && command.type === "queued-run.cancel",
+  });
+  const ref = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  const drafts = useComposerDraftStore.getState();
+  const stashed = () =>
+    usePromptStashStore
+      .getState()
+      .entries.filter((entry) => entry.sourceThreadKey === scopedThreadKey(ref));
+  using _cleanup = {
+    [Symbol.dispose]() {
+      drafts.setPrompt(ref, "");
+      for (const entry of stashed()) usePromptStashStore.getState().takeEntry(entry.id);
+    },
+  };
+  drafts.setPrompt(ref, "Keep my unsent work");
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toHaveTextContent("Keep my unsent work");
+  await expect.element(page.getByLabelText("Edit queued message")).toBeVisible();
+  const button = page.getByRole("button", { name: "Return to composer" });
+  await expect.element(button).not.toBeInTheDocument();
+  pushThreadEvent({
+    id: EventId.make("load-queued-message"),
+    type: "message.updated",
+    threadId: thread.id,
+    occurredAt: queued.requestedAt,
+    payload: {
+      id: queued.userMessageId,
+      threadId: thread.id,
+      runId: queued.id,
+      nodeId: null,
+      role: "user",
+      createdBy: "user",
+      creationSource: "web",
+      text: "Run the release checks",
+      attachments: [],
+      streaming: false,
+      createdAt: queued.requestedAt,
+      updatedAt: queued.requestedAt,
+    },
+  });
+
+  await button.click();
+  const cancellations = () =>
+    dispatchedCommands().filter((command) => command.type === "queued-run.cancel");
+  await vi.waitFor(() =>
+    expect(cancellations()).toEqual([
+      expect.objectContaining({ threadId: thread.id, runId: queued.id }),
+    ]),
+  );
+  await rejectPendingCommand("Cancellation refused");
+  await expect.element(button).toBeEnabled();
+  await expect.element(editor).toHaveTextContent("Keep my unsent work");
+  expect(stashed()).toEqual([]);
+
+  refuseCancel = false;
+  await button.click();
+  await expect.element(editor).toHaveTextContent("Run the release checks");
+  expect(cancellations()).toHaveLength(2);
+  pushThreadEvent({
+    id: EventId.make("cancel-queued-message"),
+    type: "run.updated",
+    threadId: thread.id,
+    runId: queued.id,
+    occurredAt: queued.requestedAt,
+    payload: {
+      ...queued,
+      status: "cancelled",
+      queuePosition: null,
+      completedAt: queued.requestedAt,
+    },
+  });
+  await expect.element(button).not.toBeInTheDocument();
+  expect(drafts.getComposerDraft(ref)?.prompt).toBe("Run the release checks");
+  expect(stashed().map((entry) => entry.prompt)).toEqual(["Keep my unsent work"]);
+});

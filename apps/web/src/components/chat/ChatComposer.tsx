@@ -428,6 +428,7 @@ function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
 }
 
 export interface ChatComposerHandle {
+  prepareQueuedReturn?: (cancel: () => Promise<boolean>) => Promise<boolean>;
   focusAtEnd: () => void;
   focusAt: (cursor: number) => void;
   addDroppedFiles: (files: File[]) => void;
@@ -3415,6 +3416,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
 
   const {
+    prepareQueuedReturn,
     stashQueue,
     stashPreview,
     onStashArrow,
@@ -4638,6 +4640,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   useImperativeHandle(
     composerRef,
     () => ({
+      prepareQueuedReturn,
       focusAtEnd: () => {
         composerEditorRef.current?.focusAtEnd();
       },
@@ -4971,6 +4974,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       isLiteralPendingAnswer,
       pendingUserInputs.length,
       projectSelectionRequired,
+      prepareQueuedReturn,
       speechInput.freezesEditor,
       voiceInputActive,
       applyPromptReplacementStable,

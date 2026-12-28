@@ -436,15 +436,24 @@ export function restoreComposerDraft(
   draftTarget: ScopedThreadRef | DraftId,
   snapshot: ComposerSendSnapshot,
 ): ComposerImageAttachment[] {
+  const images = snapshot.images.map(cloneComposerImageForRetry);
+  appendComposerDraft(draftTarget, { ...snapshot, images }, false);
+  return images;
+}
+
+export function appendComposerDraft(
+  draftTarget: ComposerThreadTarget,
+  snapshot: Omit<ComposerSendSnapshot, "attachments" | "messageText">,
+  allowDuplicates: boolean,
+) {
   const store = useComposerDraftStore.getState();
   const current = store.getComposerDraft(draftTarget);
-  const images = snapshot.images.map(cloneComposerImageForRetry);
   store.setPrompt(
     draftTarget,
     current?.prompt.trim() ? `${current.prompt}\n\n${snapshot.draftText}` : snapshot.draftText,
   );
   store.setReplyTo(draftTarget, current?.replyTo ?? snapshot.replyTo);
-  restoreDraftAttachments(draftTarget, images, snapshot.files);
+  restoreDraftAttachments(draftTarget, snapshot.images, snapshot.files, allowDuplicates);
   store.setTerminalContexts(
     draftTarget,
     withRestored(current?.terminalContexts, snapshot.terminalContexts, (context) => context.id),
@@ -469,7 +478,6 @@ export function restoreComposerDraft(
       (record) => record.contextId,
     ),
   );
-  return images;
 }
 
 export interface MultipleModelTarget {

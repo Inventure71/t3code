@@ -26,6 +26,7 @@ import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-mes
 import { Link } from "@tanstack/react-router";
 import {
   ArrowUpIcon,
+  CornerDownLeftIcon,
   CalendarClockIcon,
   ChevronDownIcon,
   ChevronUpIcon,
@@ -108,6 +109,7 @@ export function QueuedRunsControl({
   /** Set while something else holds the composer, such as an open question. */
   readonly workspaceMissing?: boolean;
   readonly editBlockedReason: string | null;
+  readonly onReturnToComposer?: ((runId: RunId) => Promise<void>) | undefined;
   readonly onEditQueuedRun: (request: EditQueuedRunRequest) => void;
   readonly onCancelEdit: () => void;
   readonly timestampFormat: TimestampFormat;
@@ -498,6 +500,38 @@ export function QueuedRunsControl({
                         <PencilIcon />
                       </Button>
                     </SharedTooltipTrigger>
+                    {props.onReturnToComposer &&
+                    item.message &&
+                    item.editable &&
+                    props.canOperateThread ? (
+                      <SharedTooltipTrigger
+                        render={<span className="flex shrink-0" />}
+                        label={props.editBlockedReason ?? gt`Return to composer`}
+                      >
+                        <Button
+                          size="icon-xs"
+                          variant="ghost-muted"
+                          aria-label={gt`Return to composer`}
+                          disabled={
+                            busyRunId !== null ||
+                            props.editingRunId !== null ||
+                            props.isSavingEdit === true ||
+                            props.editBlockedReason !== null
+                          }
+                          onClick={async () => {
+                            if (!item.runId || !props.onReturnToComposer) return;
+                            setBusyRunId(item.runId);
+                            try {
+                              await props.onReturnToComposer(item.runId);
+                            } finally {
+                              setBusyRunId(null);
+                            }
+                          }}
+                        >
+                          <CornerDownLeftIcon />
+                        </Button>
+                      </SharedTooltipTrigger>
+                    ) : null}
                     <SharedTooltipTrigger
                       render={
                         <Button

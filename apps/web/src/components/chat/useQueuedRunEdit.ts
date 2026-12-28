@@ -32,6 +32,7 @@ import {
   restoreAttachmentOnlyBootstrapPrompt,
   stripAttachmentOnlyBootstrapPrompt,
 } from "@t3tools/shared/composerContextReferences";
+import * as Equal from "effect/Equal";
 import * as Atom from "effect/reactivity/Atom";
 import { useEffect, type RefObject } from "react";
 import { useAssetUrls } from "../../assets/assetUrls";
@@ -70,6 +71,8 @@ import {
 } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { prepareRevertedMessageAttachments } from "../ChatView.logic";
+import { appendComposerDraft } from "./chatViewSend";
 import type { ChatComposerHandle } from "./ChatComposer";
 import {
   environmentFileUploadLimit,
@@ -84,6 +87,7 @@ import {
   hydrateQueuedEditContext,
   isQueuedFileAttachment,
   prepareQueuedEditAttachments,
+  queuedReturnContent,
   recoverQueuedMessageEdit,
   type HydratedQueuedEditContext,
 } from "./queuedMessageEdit";
@@ -528,6 +532,103 @@ export function useQueuedRunEdit(input: {
     });
   }, [savedEditRun, savedEditMessage, activeThreadId, resumeBlocked, resumeEdit]);
 
+  const returnToComposer = useStableCallback(
+    async (
+      runId: RunId,
+      createAssetUrl: Parameters<typeof prepareRevertedMessageAttachments>[0]["createAssetUrl"],
+    ) => {
+      if (!activeThreadId || editing || openQuestionCount || isSaveInFlight()) return;
+      const run = serverProjection?.runs.find((r) => r.id === runId && r.status === "queued");
+      const message = serverProjection?.messages.find((entry) => entry.id === run?.userMessageId);
+      if (!run || !message || message.context?.guest) return;
+      const context = message.context;
+      const attachments = message.attachments ?? [];
+      const sentText = stripAttachmentOnlyBootstrapPrompt(message.text);
+      const hydrated = hydrateQueuedEditContext({ threadId: activeThreadId, sentText, context });
+      const referenced = new Set(collectInlineContextIds(sentText));
+      if (
+        hydrated.lossyAnnotationIds.size ||
+        context?.records.some(
+          (record) =>
+            referenced.has(record.contextId) &&
+            !isOwnedByEditDraft(record, hydrated.reply?.contextId) &&
+            !("attachmentId" in record && attachments.some((a) => a.id === record.attachmentId)),
+        )
+      ) {
+        toastManager.add({
+          type: "error",
+          title: m(msg("This message has context that cannot be restored.")),
+        });
+        return;
+      }
+      const connection = readPreparedConnection(environmentId);
+      if (!connection) {
+        toastManager.add({ type: "error", title: m(msg("The environment is not connected.")) });
+        return;
+      }
+      const onTarget = () =>
+        currentRouteThreadKeyRef.current === editKey &&
+        composerRef.current?.getAttachmentTargetKey() === editKey &&
+        !queuedRunEdits.get(editKey);
+      try {
+        const downloads = await prepareRevertedMessageAttachments({
+          message: { attachments },
+          environmentId,
+          httpBaseUrl: connection.httpBaseUrl,
+          createAssetUrl,
+        });
+        const composer = composerRef.current;
+        if (!onTarget() || !composer?.prepareQueuedReturn || !composer.acceptsNewAttachments)
+          return;
+        const cancelled = await composer.prepareQueuedReturn(async () => {
+          if (!onTarget()) return false;
+          const live = appAtomRegistry.get(
+            environmentThreadDetails.quietThreadAtom(routeThreadRef),
+          )?.projection;
+          if (
+            !live?.runs.some(
+              (r) => r.id === runId && r.status === "queued" && r.userMessageId === message.id,
+            ) ||
+            !Equal.equals(
+              live.messages.find((entry) => entry.id === message.id),
+              message,
+            )
+          ) {
+            toastManager.add({
+              type: "warning",
+              title: m(msg("The queued message changed. Try again.")),
+            });
+            return false;
+          }
+          const result = await cancelQueuedRun({
+            environmentId,
+            input: { threadId: activeThreadId, runId },
+          });
+          return result._tag === "Success";
+        });
+        if (!cancelled) return;
+        appendComposerDraft(
+          threadDraftTarget,
+          queuedReturnContent(hydrated, attachments, context, downloads),
+          true,
+        );
+        if (onTarget()) {
+          const prompt =
+            useComposerDraftStore.getState().getComposerDraft(threadDraftTarget)?.prompt ?? "";
+          promptRef.current = prompt;
+          composerRef.current?.resetCursorState({ prompt, cursor: prompt.length });
+          focusComposerSoon();
+        }
+      } catch (error) {
+        toastManager.add({
+          type: "error",
+          title: m(msg("Could not return the message to the composer")),
+          description: thrownErrorMessage(error, m),
+        });
+      }
+    },
+  );
+
   const cancelEdit = useStableCallback(() => {
     if (editing === null || isSaveInFlight()) return;
     clearEditDraft(editing.runId);
@@ -751,6 +852,7 @@ export function useQueuedRunEdit(input: {
     editingAttachments,
     removedEditingAttachments,
     beginEdit,
+    returnToComposer,
     cancelEdit,
     canMoveEditToStash,
     removeEditedRun,
